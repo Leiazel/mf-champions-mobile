@@ -289,36 +289,45 @@ func _perform_dive(use_hissatsu: bool = false) -> void:
 	var dive_dir = Vector2(dir_x, -1.0 if dive_up else 1.0).normalized()
 	var dive_speed: float = 365.0 if use_hissatsu else 310.0
 	velocity = dive_dir * dive_speed
+	_try_resolve_dive_save()
+
+func _try_resolve_dive_save() -> bool:
+	if not is_instance_valid(ball) or ball.current_state != Ball.State.EN_VUELO:
+		return false
+	var dist: float = global_position.distance_to(ball.global_position)
+	var refl: float = _get_effective_reflejos()
+	var base_save_reach: float = 46.0 + clampf(refl / 100.0, 0.0, 1.0) * 20.0
+	var save_reach: float = base_save_reach * (1.38 if dive_using_hissatsu else 1.0)
+
+	if dist <= save_reach:
+		if ball.is_super_shot:
+			var def_stat: float = float(stats.get("defensa", 88))
+			var gk_power: float = refl * 0.65 + def_stat * 0.35 + (14.0 if dive_using_hissatsu else -28.0)
+			var shot_pwr: float = ball.shot_power_rating if ball.shot_power_rating > 0.0 else 90.0
+			var save_prob: float = clampf(0.55 + (gk_power - shot_pwr) * 0.014, 0.16, 0.86)
+			if not dive_using_hissatsu:
+				save_prob = minf(save_prob, 0.24)
+			if randf() <= save_prob:
+				_on_save_successful()
+				return true
+			else:
+				# Duel lost: prevent re-rolling on subsequent frames of the same dive
+				dive_timer = 0.0
+				dive_using_hissatsu = false
+				pickup_lock_timer = 0.45
+				current_state = GKState.RECOVERING
+				return true
+		else:
+			_on_save_successful()
+			return true
+	return false
 
 func _process_diving(delta: float) -> void:
 	dive_timer -= delta
 	move_and_slide()
 
-	if is_instance_valid(ball) and ball.current_state == Ball.State.EN_VUELO:
-		var dist: float = global_position.distance_to(ball.global_position)
-		var refl: float = _get_effective_reflejos()
-		var base_save_reach: float = 46.0 + clampf(refl / 100.0, 0.0, 1.0) * 20.0
-		var save_reach: float = base_save_reach * (1.38 if dive_using_hissatsu else 1.0)
-
-		if dist <= save_reach:
-			if ball.is_super_shot:
-				var def_stat: float = float(stats.get("defensa", 88))
-				var gk_power: float = refl * 0.65 + def_stat * 0.35 + (14.0 if dive_using_hissatsu else -28.0)
-				var shot_pwr: float = ball.shot_power_rating if ball.shot_power_rating > 0.0 else 90.0
-				var save_prob: float = clampf(0.55 + (gk_power - shot_pwr) * 0.014, 0.16, 0.86)
-				if not dive_using_hissatsu:
-					save_prob = minf(save_prob, 0.24)
-				if randf() <= save_prob:
-					_on_save_successful()
-					return
-				else:
-					# Duel lost: prevent re-rolling on subsequent frames of the same dive
-					dive_timer = 0.0
-					current_state = GKState.RECOVERING
-					return
-			else:
-				_on_save_successful()
-				return
+	if _try_resolve_dive_save():
+		return
 
 	if dive_timer <= 0.0:
 		dive_using_hissatsu = false
@@ -328,9 +337,9 @@ func _on_save_successful() -> void:
 	current_state = GKState.HOLDING
 	hold_timer = 0.75
 	has_ball = true
-	dive_using_hissatsu = false
 	ball.take_possession(self)
 	emit_signal("shot_saved", self)
+	dive_using_hissatsu = false
 
 func _process_holding(delta: float) -> void:
 	hold_timer -= delta

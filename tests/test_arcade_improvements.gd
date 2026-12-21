@@ -173,7 +173,7 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	hud.set_touch_controls_enabled(false)
 	assert_false(hud.is_touch_controls_enabled(), "TouchControls disable cleanly after test")
 
-	# SkillBanner portrait rendering
+	# SkillBanner portrait rendering & Pause button non-overlap invariant
 	var active_p := m._get_active_player()
 	assert_not_null(active_p, "Active user player must exist")
 	assert_false(active_p.portrait_path.is_empty(), "Player portrait_path must load from players.json")
@@ -181,6 +181,9 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	var banner := hud.get_skill_banner() as SkillBanner
 	assert_not_null(banner.portrait_rect, "SkillBanner PortraitRect must exist")
 	assert_true(banner.portrait_rect.visible, "SkillBanner PortraitRect must be visible when valid portrait_path given")
+	var banner_onscreen_rect := Rect2(banner.onscreen_position, banner.BANNER_SIZE)
+	assert_false(banner_onscreen_rect.intersects(tc._get_pause_rect()), "SkillBanner onscreen rect must NOT overlap TouchControls pause button")
+	assert_eq(banner.mouse_filter, Control.MOUSE_FILTER_IGNORE, "SkillBanner must ignore touch/mouse events")
 
 	# 3. Ergonomic Actions & Real Shot Hold Charging
 	for act in ["action_pass", "action_shot", "action_ability", "switch_player", "pause_game"]:
@@ -416,6 +419,24 @@ func test_tier_3_hissatsu_gk_duel_merit_and_tournament() -> void:
 			break
 	assert_true(gk_hissatsu["activated"], "Goalkeeper automatically triggers gk_save Hissatsu against incoming Super Shot")
 	Engine.time_scale = 1.0
+
+	# 2b. Ball._check_for_pickup must NOT let a GK bypass super-shot duel while EN_VUELO
+	gk_right.current_state = Goalkeeper.GKState.RECOVERING
+	gk_right.pickup_lock_timer = 0.0
+	m.ball.set_libre(Vector2.ZERO)
+	m.ball.global_position = gk_right.global_position
+	m.ball.activate_super_effect(1.2, Color(1.0, 0.42, 0.14), true, 95.0)
+	m.ball.kick(Vector2.RIGHT, 1300.0, striker)
+	m.ball._check_for_pickup()
+	assert_eq(int(m.ball.current_state), int(Ball.State.EN_VUELO), "Ball._check_for_pickup MUST NOT let GK casually trap an in-flight Super Shot")
+
+	# 2c. GK Hissatsu save must preserve its Hissatsu SkillBanner instead of overwriting with generic save text
+	gk_right.dive_using_hissatsu = true
+	m._on_goalkeeper_ability_activated(gk_right, gk_right.ability_name, gk_right.portrait_path)
+	gk_right._on_save_successful()
+	var gk_banner := m.hud.get_skill_banner() as SkillBanner
+	assert_eq(gk_banner.current_skill, gk_right.ability_name.to_upper(), "GK Hissatsu save must keep its technique name on SkillBanner")
+	assert_false(gk_right.dive_using_hissatsu, "dive_using_hissatsu resets to false after shot_saved signal")
 
 	# 3. Merit Cooldown Reduction on Pass & Clean Steal
 	striker.ability_cooldown = 6.0
