@@ -279,11 +279,10 @@ func _gui_input(event: InputEvent) -> void:
 			_action_pointer_id = -1
 			action_dragging = false
 			_shot_hold_time = 0.0
+			set_process(false)
 			if InputMap.has_action("action_shot"):
 				Input.action_release("action_shot")
-			var chosen := _action_from_vector(action_vector)
 			action_vector = Vector2.ZERO
-			action_selected.emit(chosen)
 			accept_event()
 			queue_redraw()
 			return
