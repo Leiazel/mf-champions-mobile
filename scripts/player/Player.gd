@@ -478,6 +478,7 @@ func set_user_controlled(controlled: bool) -> void:
 	if not is_user_controlled:
 		is_charging_action = false
 		pass_press_time = 0.0
+		virtual_move_vector = Vector2.ZERO
 		_set_target_receiver(null)
 	else:
 		_shot_rearm_required = Input.is_action_pressed("action_shot") or Input.is_action_pressed("action_primary")
@@ -791,8 +792,7 @@ func _execute_hissatsu_payload() -> void:
 					current_ball.call("pass_to", mate, 1140.0, self)
 					mate.ability_active_timer = maxf(mate.ability_active_timer, 1.6)
 					if is_user_controlled and not is_ai:
-						mate.set_user_controlled(true)
-						set_user_controlled(false)
+						_transfer_user_control_to(mate)
 					connected = true
 				else:
 					var aim_y := -75.0 if global_position.y >= 0.0 else 75.0
@@ -961,14 +961,10 @@ func _process_user_controlled(delta: float) -> void:
 	if not shot_held:
 		_shot_rearm_required = false
 
-	if (secondary_pressed or switch_just_pressed) and not has_ball:
-		_switch_to_next_teammate()
-		return
+	var in_pass_grace := pass_receive_grace_timer > 0.0
 
-	# A receiver must not interpret the same pass input as a slide tackle.
-	if pass_receive_grace_timer > 0.0:
-		velocity = velocity.move_toward(Vector2.ZERO, 1500.0 * delta)
-		move_and_slide()
+	if (secondary_pressed or switch_just_pressed) and not has_ball and not in_pass_grace:
+		_switch_to_next_teammate()
 		return
 
 	if ability_just_pressed:
@@ -1001,11 +997,11 @@ func _process_user_controlled(delta: float) -> void:
 		return
 
 	# Pass takes immediate priority and cancels any active shot charge
-	if (secondary_pressed or pass_pressed) and has_ball and is_instance_valid(current_ball):
+	if (secondary_pressed or pass_pressed) and not in_pass_grace and has_ball and is_instance_valid(current_ball):
 		is_charging_action = false
 		pass_press_time = 0.0
 		_perform_pass()
-	elif not has_ball and (primary_just_pressed or slide_just_pressed or shot_just_pressed):
+	elif not has_ball and not in_pass_grace and (primary_just_pressed or slide_just_pressed or shot_just_pressed):
 		if can_slide_tackle():
 			_start_slide_tackle()
 			return
@@ -1129,8 +1125,7 @@ func _perform_pass_to(target: Player) -> void:
 	emit_signal("pass_initiated", self, target, pass_speed)
 	current_ball.call("pass_to", target, pass_speed, self)
 	if is_user_controlled and not is_ai:
-		target.set_user_controlled(true)
-		set_user_controlled(false)
+		_transfer_user_control_to(target)
 
 func update_manual_drag(target: Vector2) -> void:
 	manual_drag_target = Vector2(
@@ -1161,8 +1156,6 @@ func execute_basic_command(command: String) -> void:
 				_perform_power_kick()
 				is_charging_action = false
 				pass_press_time = 0.0
-			elif can_slide_tackle():
-				_start_slide_tackle()
 		"slide":
 			if can_slide_tackle():
 				_start_slide_tackle()
@@ -1534,8 +1527,7 @@ func _perform_pass() -> void:
 	current_ball.call("pass_to", target, pass_speed, self)
 
 	if is_user_controlled and not is_ai:
-		target.set_user_controlled(true)
-		set_user_controlled(false)
+		_transfer_user_control_to(target)
 
 func _perform_soft_pass() -> void:
 	is_kicking = true
@@ -1574,6 +1566,15 @@ func _perform_power_kick() -> void:
 	current_ball.call("kick", shot_dir, kick_speed, self)
 	emit_signal("shot_executed", self, kick_speed, charge_factor)
 
+func _transfer_user_control_to(target: Player) -> void:
+	if not is_instance_valid(target) or target == self:
+		return
+	var carried_move := virtual_move_vector
+	set_user_controlled(false)
+	target.set_user_controlled(true)
+	if carried_move.length_squared() > 0.0001:
+		target.set_virtual_move(carried_move)
+
 func _switch_to_next_teammate() -> void:
 	var best_mate: Player = null
 	var best_dist_sq: float = INF
@@ -1587,13 +1588,17 @@ func _switch_to_next_teammate() -> void:
 				best_mate = p as Player
 
 	if is_instance_valid(best_mate):
-		best_mate.set_user_controlled(true)
-		set_user_controlled(false)
+		_transfer_user_control_to(best_mate)
 
 func _promote_self_to_user_controlled() -> void:
+	var carried_move := Vector2.ZERO
 	for p in _get_match_players():
-		if p is Player and p.team_id == self.team_id:
-			p.set_user_controlled(p == self)
+		if p is Player and p.team_id == self.team_id and p != self and p.is_user_controlled:
+			carried_move = p.virtual_move_vector
+			p.set_user_controlled(false)
+	set_user_controlled(true)
+	if carried_move.length_squared() > 0.0001:
+		set_virtual_move(carried_move)
 
 func _update_animation() -> void:
 	if is_kicking or not anim_sprite or not anim_sprite.sprite_frames:

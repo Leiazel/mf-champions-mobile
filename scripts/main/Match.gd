@@ -95,6 +95,8 @@ var matchups: Array[Dictionary] = [
 var current_matchup_index: int = 0
 var team_catalog: Array[Dictionary] = []
 var dragged_player: Player = null
+var _current_virtual_move: Vector2 = Vector2.ZERO
+var _last_active_player: Player = null
 
 # Robust node accessors
 var pitch: Node2D:
@@ -235,6 +237,8 @@ func open_main_menu(prefer_tournament: bool = true) -> void:
 	is_match_active = false
 	is_match_finished = false
 	is_golden_goal = false
+	_current_virtual_move = Vector2.ZERO
+	_last_active_player = null
 	if skill_fsm != null and skill_fsm.has_method("cancel"):
 		skill_fsm.call("cancel")
 	_set_match_process_enabled(false)
@@ -528,7 +532,9 @@ func _get_featured_away_player() -> Node:
 	return best_rival
 
 func _on_virtual_move_changed(vector: Vector2) -> void:
+	_current_virtual_move = vector
 	var player := _get_active_player()
+	_last_active_player = player
 	if player != null:
 		player.set_virtual_move(vector)
 
@@ -1024,6 +1030,12 @@ func _update_bottom_hud() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_match_active:
 		return
+
+	var active_player := _get_active_player()
+	if active_player != _last_active_player:
+		_last_active_player = active_player
+		if active_player != null and _current_virtual_move.length_squared() > 0.0001:
+			active_player.set_virtual_move(_current_virtual_move)
 
 	elapsed_time += delta
 	_update_hud_clock()

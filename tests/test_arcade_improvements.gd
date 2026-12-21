@@ -107,7 +107,9 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	assert_true(tc._get_slide_rect().size.x >= 50.0, "Arc/Diamond layout includes dedicated BARRIDA (slide) button")
 	assert_true(tc.ACTION_PAD_RADIUS >= 50.0, "Primary TIRO / CARGAR circular button is oversized (radius >= 50px)")
 
-	# Touch hold-to-charge shot verification
+	# Touch hold-to-charge shot verification (and no accidental slide on release)
+	var pre_p := m._get_active_player()
+	assert_not_null(pre_p, "Active player must exist for touch shot test")
 	var ev_shot_down := InputEventScreenTouch.new()
 	ev_shot_down.index = 2
 	ev_shot_down.pressed = true
@@ -122,12 +124,32 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	tc._gui_input(ev_shot_up)
 	assert_false(tc.action_dragging, "Releasing TIRO button ends touch shot charging")
 	assert_false(Input.is_action_pressed("action_shot"), "Releasing TIRO releases Input action_shot")
-	var pre_p := m._get_active_player()
-	if pre_p != null:
-		pre_p.is_sliding = false
-		pre_p.slide_timer = 0.0
-		pre_p.slide_recovery_timer = 0.0
-		pre_p.slide_cooldown = 0.0
+	assert_false(pre_p.is_sliding, "Releasing TIRO button MUST NOT trigger an accidental slide tackle")
+
+	# HISSATSU button must emit touch_action_selected("ability") exactly once per tap
+	var ability_emit_count := {"count": 0}
+	var ab_cb := func(act: String):
+		if act == "ability":
+			ability_emit_count["count"] += 1
+	hud.touch_action_selected.connect(ab_cb)
+	var ev_ab_down := InputEventScreenTouch.new()
+	ev_ab_down.index = 3
+	ev_ab_down.pressed = true
+	ev_ab_down.position = tc._get_ability_center()
+	tc._gui_input(ev_ab_down)
+	var ev_ab_up := InputEventScreenTouch.new()
+	ev_ab_up.index = 3
+	ev_ab_up.pressed = false
+	ev_ab_up.position = tc._get_ability_center()
+	tc._gui_input(ev_ab_up)
+	hud.touch_action_selected.disconnect(ab_cb)
+	assert_eq(ability_emit_count["count"], 1, "Tapping HISSATSU must emit touch_action_selected('ability') exactly once")
+	pre_p._hissatsu_pending = false
+	pre_p.hissatsu_windup_timer = 0.0
+	pre_p.ability_cooldown = 0.0
+	pre_p.ability_active_timer = 0.0
+	if m.skill_fsm != null and m.skill_fsm.has_method("cancel"):
+		m.skill_fsm.call("cancel")
 
 	# Touch/Mouse GUI clickability settings & Menu Block verification
 	assert_true(bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", false)), "emulate_mouse_from_touch MUST be true so Android touch clicks standard GUI Buttons")
@@ -206,7 +228,27 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	active_p.set_virtual_move(Vector2(0.45, 0.0))
 	active_p._physics_process(0.016)
 	assert_false(active_p.is_sprinting, "Tilting virtual joystick < 78% walks normally without sprinting")
-	active_p.set_virtual_move(Vector2.ZERO)
+
+	# Virtual joystick carryover when switching players
+	var prev_p := m._get_active_player()
+	prev_p.has_ball = false
+	m._on_virtual_move_changed(Vector2(0.9, 0.0))
+	prev_p.execute_basic_command("switch")
+	var next_p := m._get_active_player()
+	assert_true(next_p != null and next_p != prev_p, "Switching player transfers control to a teammate")
+	assert_almost_eq(prev_p.virtual_move_vector.length(), 0.0, 0.01, "Previous player clears virtual_move_vector on losing control")
+	assert_true(next_p.virtual_move_vector.x >= 0.85, "New active player inherits held virtual joystick vector immediately")
+
+	# Pass reception grace timer must NOT freeze player movement
+	m.ball.take_possession(next_p)
+	next_p.on_pass_received()
+	assert_true(next_p.pass_receive_grace_timer > 0.0, "on_pass_received sets pass_receive_grace_timer")
+	next_p.velocity = Vector2.ZERO
+	next_p.set_virtual_move(Vector2(1.0, 0.0))
+	next_p._physics_process(0.016)
+	assert_true(next_p.velocity.x > 10.0, "Receiver can move immediately during pass_receive_grace_timer without 140ms freeze")
+	next_p.set_virtual_move(Vector2.ZERO)
+	m._on_virtual_move_changed(Vector2.ZERO)
 
 	# Mobile Lifecycle & Focus Invariant: FOCUS_OUT must NOT pause the game (prevent ghost pauses)
 	m.is_match_active = true

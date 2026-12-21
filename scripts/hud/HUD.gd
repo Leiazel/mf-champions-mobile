@@ -169,7 +169,6 @@ func _ensure_touch_controls() -> void:
 		touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		touch_controls.move_changed.connect(func(vector: Vector2): virtual_move_changed.emit(vector))
 		touch_controls.action_selected.connect(func(action: String): touch_action_selected.emit(action))
-		touch_controls.ability_pressed.connect(func(): touch_action_selected.emit("ability"))
 		touch_controls.field_drag_started.connect(func(pos: Vector2): field_drag_started.emit(pos))
 		touch_controls.field_drag_changed.connect(func(pos: Vector2): field_drag_changed.emit(pos))
 		touch_controls.field_drag_ended.connect(func(pos: Vector2): field_drag_ended.emit(pos))
