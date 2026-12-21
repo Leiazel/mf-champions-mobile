@@ -16,8 +16,8 @@ const HOLD_DURATION: float = 1.20
 const SLIDE_OUT_DURATION: float = 0.20
 const TOTAL_DURATION: float = SLIDE_IN_DURATION + HOLD_DURATION + SLIDE_OUT_DURATION
 
-const DEFAULT_ONSCREEN_POS: Vector2 = Vector2(920.0, 14.0)
-const DEFAULT_OFFSCREEN_POS: Vector2 = Vector2(1320.0, 14.0)
+const DEFAULT_ONSCREEN_POS: Vector2 = Vector2(920.0, 68.0)
+const DEFAULT_OFFSCREEN_POS: Vector2 = Vector2(1320.0, 68.0)
 const BANNER_SIZE: Vector2 = Vector2(340.0, 52.0)
 
 const ELEMENT_COLORS: Dictionary = {
@@ -52,6 +52,7 @@ var _portrait_cache: Dictionary = {}
 @onready var element_badge: Label = get_node_or_null("PanelContainer/MarginContainer/HBoxContainer/ElementBadge")
 
 func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size = BANNER_SIZE
 	size = BANNER_SIZE
 	position = offscreen_position
@@ -62,10 +63,12 @@ func _ready() -> void:
 
 func _build_ui_if_needed() -> void:
 	if panel != null:
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return
 
 	panel = PanelContainer.new()
 	panel.name = "PanelContainer"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.custom_minimum_size = BANNER_SIZE
 	panel.size = BANNER_SIZE
 

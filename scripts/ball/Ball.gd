@@ -203,6 +203,10 @@ func _check_for_pickup() -> void:
 			continue
 		if player == last_kicker and kick_cooldown > 0.0:
 			continue
+		# Goalkeepers must resolve in-flight shots through Goalkeeper._process_diving()
+		# so super-shot duels and recovery states are never bypassed by casual pickup.
+		if current_state == State.EN_VUELO and player.is_in_group("goalkeepers"):
+			continue
 
 		# Pass interception radius penalties: friendly 19.8 px, opponent 30.6 px
 		var eff_radius := pickup_radius
