@@ -931,6 +931,14 @@ func _apply_matchup(idx: int) -> void:
 
 	_refresh_actor_caches()
 
+	var active_frames: Array = []
+	for actor in _all_match_actors:
+		if is_instance_valid(actor):
+			var spr := actor.get("anim_sprite") as AnimatedSprite2D
+			if is_instance_valid(spr) and spr.sprite_frames != null and not active_frames.has(spr.sprite_frames):
+				active_frames.append(spr.sprite_frames)
+	Player.prune_sprite_frames_pool(active_frames)
+
 	if hud != null and hud.has_method("preload_match_assets"):
 		var icon_paths: Array[String] = []
 		var portrait_paths: Array[String] = []

@@ -135,6 +135,14 @@ static func unregister_actor_instance() -> void:
 	if _live_actor_count == 0:
 		_sprite_frames_pool.clear()
 
+static func prune_sprite_frames_pool(keep_frames: Array) -> void:
+	var to_remove: Array = []
+	for key in _sprite_frames_pool.keys():
+		if not keep_frames.has(_sprite_frames_pool[key]):
+			to_remove.append(key)
+	for key in to_remove:
+		_sprite_frames_pool.erase(key)
+
 static func get_cached_players_db() -> Dictionary:
 	if not _players_db_loaded:
 		_players_db_loaded = true

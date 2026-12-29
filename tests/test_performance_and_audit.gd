@@ -217,6 +217,20 @@ func test_tier_2_input_edge_hitstop_safety_and_9_team_catalog_integrity() -> voi
 			assert_not_null(up.anim_sprite.sprite_frames, "SpriteFrames built cleanly for '%s'" % up.player_id)
 			assert_true(up.anim_sprite.sprite_frames.get_frame_count("idle_down") > 0, "idle_down has frames for '%s'" % up.player_id)
 
+	# Bounded VRAM/texture cache invariant across multiple team switches
+	assert_true(Player._sprite_frames_pool.size() <= 10, "SpriteFrames pool stays bounded to <= 10 active actors after switching teams (got %d)" % Player._sprite_frames_pool.size())
+	var banner_cache_check := m.hud.get_skill_banner() as SkillBanner
+	assert_true(banner_cache_check._portrait_cache.size() <= 10, "SkillBanner portrait cache stays bounded to <= 10 active actors (got %d)" % banner_cache_check._portrait_cache.size())
+
+	# Android APK export optimization & raw_assets isolation checks
+	assert_true(FileAccess.file_exists("res://raw_assets/.gdignore"), "raw_assets/.gdignore must exist so raw unaligned sheets are excluded from Godot import/APK")
+	var presets_cfg := ConfigFile.new()
+	assert_eq(presets_cfg.load("res://export_presets.cfg"), OK, "export_presets.cfg loads cleanly")
+	assert_true(bool(presets_cfg.get_value("preset.0.options", "architectures/arm64-v8a", false)), "Android APK keeps arm64-v8a enabled")
+	assert_false(bool(presets_cfg.get_value("preset.0.options", "architectures/x86_64", true)), "Android APK disables x86_64 emulator ABI to reduce APK size")
+	var excl_str := str(presets_cfg.get_value("preset.0", "exclude_filter", ""))
+	assert_true(excl_str.contains("tests/*") and excl_str.contains("raw_assets/*"), "export_presets.cfg excludes tests/* and raw_assets/* from APK")
+
 	# Verify 3x3 touch grid geometry stays compact inside the 1280x720 menu container
 	var hud := m.hud as MatchHUD
 	hud.show_match_setup(m.team_catalog, m._build_tournament_ui_info())
