@@ -88,6 +88,13 @@ func _ready() -> void:
 	set_touch_enabled(is_mobile and DisplayServer.get_name() != "headless")
 	set_process(false)
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		if not move_dragging:
+			move_origin = _get_default_joystick_center()
+		if touch_enabled and not blocked_by_menu:
+			queue_redraw()
+
 func _process(delta: float) -> void:
 	if action_dragging:
 		_shot_hold_time = minf(1.0, _shot_hold_time + delta)
@@ -217,7 +224,8 @@ func _gui_input(event: InputEvent) -> void:
 			return
 
 		var w := size.x if size.x > 0.0 else 1280.0
-		if pointer.x <= w * 0.42 and pointer.y >= 240.0:
+		var h := size.y if size.y > 0.0 else 720.0
+		if pointer.x <= w * 0.42 and pointer.y >= h * 0.333:
 			_move_pointer_id = pid
 			move_dragging = true
 			move_origin = pointer

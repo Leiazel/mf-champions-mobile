@@ -174,7 +174,17 @@ func test_tier_2_boundary_cases() -> void:
 	banner.reset_banner()
 	assert_false(banner.is_active, "Banner must be inactive after reset")
 	assert_false(banner.visible, "Banner must be hidden after reset")
-	
+
+	# 5. Responsive 20:9 (1600x720) edge-to-edge layout centering
+	hud.apply_responsive_layout(Vector2(1600.0, 720.0))
+	assert_almost_eq(hud.scoreboard_panel.position.x + hud.scoreboard_panel.size.x * 0.5, 800.0, 0.5, "Scoreboard re-centers at x=800 on 20:9 (1600x720) displays")
+	assert_almost_eq(hud.mini_radar.position.x + hud.mini_radar.size.x * 0.5, 800.0, 0.5, "MiniRadar re-centers at x=800 on 20:9 displays")
+	assert_almost_eq(banner.onscreen_position.x, 1240.0, 0.5, "SkillBanner anchors to right edge on 20:9 displays")
+	var pause_panel := hud.pause_layer.get_node_or_null("PausePanel") as Control
+	assert_not_null(pause_panel, "PausePanel exists")
+	assert_almost_eq(pause_panel.position.x + pause_panel.size.x * 0.5, 800.0, 0.5, "PausePanel centers horizontally on 20:9 displays")
+	hud.apply_responsive_layout(Vector2(1280.0, 720.0))
+
 	hud.queue_free()
 
 # ------------------------------------------------------------------------------

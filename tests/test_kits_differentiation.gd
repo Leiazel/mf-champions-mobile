@@ -29,7 +29,7 @@ func test_tier_1_feature_coverage() -> void:
 	assert_eq(viewport_w, 1280, "Window viewport width is 1280")
 	assert_eq(viewport_h, 720, "Window viewport height is 720")
 	assert_eq(stretch_mode, "canvas_items", "Stretch mode is canvas_items")
-	assert_eq(stretch_aspect, "keep", "Stretch aspect is keep")
+	assert_eq(stretch_aspect, "expand", "Stretch aspect is expand for edge-to-edge modern mobile screens")
 	assert_eq(tex_filter, 0, "Default texture filter is nearest (0)")
 	assert_eq(renderer, "gl_compatibility", "Renderer is gl_compatibility")
 	
