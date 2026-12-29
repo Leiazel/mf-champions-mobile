@@ -260,10 +260,55 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	assert_false(m.is_paused, "NOTIFICATION_APPLICATION_FOCUS_OUT must NOT pause match to prevent spurious mobile auto-pauses")
 	assert_true(m.is_match_active, "Match remains active during focus transitions")
 
-	# Real App Backgrounding: APPLICATION_PAUSED must pause the game
+	# Real App Backgrounding: APPLICATION_PAUSED pauses match & suspends audio, RESUMED restores audio
 	m._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	assert_true(m.is_paused, "NOTIFICATION_APPLICATION_PAUSED pauses active match when minimized")
+	assert_true(bool(audio.get("is_audio_suspended")), "NOTIFICATION_APPLICATION_PAUSED suspends ArcadeAudioManager")
+	m._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	assert_false(bool(audio.get("is_audio_suspended")), "NOTIFICATION_APPLICATION_RESUMED restores ArcadeAudioManager")
 	m.set_paused_state(false)
+
+	# Contextual TouchControls Attack/Defense & Cooldown state sync
+	var ctx_p := m._get_active_player()
+	ctx_p.ability_type = "shot"
+	ctx_p.ability_max_cooldown = 8.0
+	ctx_p.ability_cooldown = 4.0
+	ctx_p.slide_max_cooldown = 3.5
+	ctx_p.slide_cooldown = 1.75
+	m.ball.take_possession(ctx_p)
+	hud.set_touch_controls_enabled(true)
+	m._update_bottom_hud()
+	assert_true(tc._active_has_ball, "TouchControls tracks active player ball possession")
+	assert_almost_eq(tc._ability_cooldown_ratio, 0.5, 0.05, "TouchControls tracks Hissatsu cooldown ratio")
+	assert_almost_eq(tc._slide_cooldown_ratio, 0.5, 0.05, "TouchControls tracks slide tackle cooldown ratio")
+	assert_eq(tc._ability_subtitle(), "★ TIRO", "TouchControls shows ability-specific subtitle")
+	assert_true(tc._is_ability_contextual_now(), "Shot Hissatsu is contextual when active player has ball")
+
+	# Accidental field-tap guard while TouchControls is active
+	m.tap_field_actions_enabled = false
+	m._on_field_clicked(MOUSE_BUTTON_LEFT, Vector2(900.0, 360.0))
+	assert_true(ctx_p.has_ball, "Field tap MUST NOT accidentally shoot ball when TouchControls is enabled")
+	ctx_p.ability_cooldown = 0.0
+	ctx_p.slide_cooldown = 0.0
+	hud.set_touch_controls_enabled(false)
+
+	# Persistent user settings (ConfigFile)
+	var temp_cfg_path := "user://test_settings_verify.cfg"
+	if FileAccess.file_exists(temp_cfg_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_cfg_path))
+	m.settings_save_path = temp_cfg_path
+	audio.call("set_sfx_enabled", false)
+	audio.call("set_music_enabled", false)
+	m.save_user_settings()
+	audio.call("set_sfx_enabled", true)
+	audio.call("set_music_enabled", true)
+	assert_true(m.load_user_settings(), "load_user_settings loads persisted ConfigFile")
+	assert_false(bool(audio.get("sfx_enabled")), "Persisted sfx_enabled=false restored cleanly")
+	assert_false(bool(audio.get("music_enabled")), "Persisted music_enabled=false restored cleanly")
+	audio.call("set_sfx_enabled", true)
+	audio.call("set_music_enabled", true)
+	if FileAccess.file_exists(temp_cfg_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_cfg_path))
 
 	# Android Back Request: NOTIFICATION_WM_GO_BACK_REQUEST handles back button
 	m._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)

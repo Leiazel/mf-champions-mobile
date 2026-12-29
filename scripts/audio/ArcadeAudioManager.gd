@@ -19,6 +19,8 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_cursor: int = 0
 var _bgm_player: AudioStreamPlayer = null
 var _is_dummy_driver: bool = false
+var is_audio_suspended: bool = false
+var _bgm_was_playing_before_suspend: bool = false
 
 static func clear_shared_cache() -> void:
 	_shared_pcm_cache.clear()
@@ -98,7 +100,7 @@ func has_sound(sfx_name: String) -> bool:
 	return _streams.has(sfx_name)
 
 func play_sfx(sfx_name: String, pitch_scale: float = 1.0) -> void:
-	if not sfx_enabled or sfx_volume <= 0.001:
+	if is_audio_suspended or not sfx_enabled or sfx_volume <= 0.001:
 		return
 	if _streams.is_empty():
 		_synthesize_library()
@@ -133,12 +135,38 @@ func start_music() -> void:
 	if _bgm_player.stream == null:
 		_bgm_player.stream = _streams.get("bgm_match")
 	_apply_volumes()
+	if is_audio_suspended:
+		_bgm_was_playing_before_suspend = music_enabled
+		return
 	if not _is_dummy_driver and music_enabled and _bgm_player.stream != null and not _bgm_player.playing:
 		_bgm_player.play()
 
 func stop_music() -> void:
+	_bgm_was_playing_before_suspend = false
 	if is_instance_valid(_bgm_player) and _bgm_player.playing:
 		_bgm_player.stop()
+
+func suspend_audio() -> void:
+	if is_audio_suspended:
+		return
+	is_audio_suspended = true
+	if is_instance_valid(_bgm_player):
+		_bgm_was_playing_before_suspend = _bgm_player.playing or (music_enabled and _bgm_player.stream != null)
+		if _bgm_player.playing:
+			_bgm_player.stop()
+	for p in _sfx_players:
+		if is_instance_valid(p) and p.playing:
+			p.stop()
+
+func resume_audio() -> void:
+	if not is_audio_suspended:
+		return
+	is_audio_suspended = false
+	_apply_volumes()
+	if _bgm_was_playing_before_suspend and music_enabled and not _is_dummy_driver:
+		if is_instance_valid(_bgm_player) and _bgm_player.stream != null and not _bgm_player.playing:
+			_bgm_player.play()
+	_bgm_was_playing_before_suspend = false
 
 func _synthesize_library() -> void:
 	if not _streams.is_empty():

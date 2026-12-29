@@ -456,6 +456,8 @@ func update_bottom_hud(active_home: Node, active_away: Node, all_players: Array,
 	_build_bottom_hud_if_needed()
 	_populate_player_card(_home_card_refs, active_home, true)
 	_populate_player_card(_away_card_refs, active_away, false)
+	if touch_controls != null and touch_controls.has_method("update_active_player_state"):
+		touch_controls.call("update_active_player_state", active_home)
 	if mini_radar != null and mini_radar.has_method("update_radar"):
 		mini_radar.call("update_radar", all_players, ball_node, home_team_color, away_team_color)
 
@@ -611,7 +613,7 @@ func _build_pause_menu_if_needed() -> void:
 	vbox.add_child(controls_card)
 
 	var controls_box := Label.new()
-	controls_box.text = "GUÍA TÁCTIL MOBILE:\n• Joystick Izquierdo: Mover jugador (inclinar al máximo activa ⚡ SPRINT)\n• Botón Rojo Principal: Mantener para cargar TIRO potente\n• Arco Táctil Derecho: PASE rápido, BARRIDA, CAMBIAR jugador y ★ HISSATSU\n• Toque en Cancha: Toca un compañero para pasar o el arco rival para tirar"
+	controls_box.text = "GUÍA TÁCTIL MOBILE:\n• Joystick Izquierdo: Mover jugador (inclinar al máximo activa ⚡ SPRINT)\n• Botón Rojo Principal: Mantener para cargar TIRO potente (se ilumina con balón)\n• Arco Táctil Derecho: PASE rápido, BARRIDA (con recarga), CAMBIAR y ★ HISSATSU\n• El botón ★ HISSATSU muestra su tipo y anillo de recarga en tiempo real"
 	controls_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_box.add_theme_font_size_override("font_size", 12)
 	controls_box.add_theme_color_override("font_color", THEME_TEXT_DARK)
