@@ -185,10 +185,49 @@ func _synthesize_library() -> void:
 		_shared_pcm_cache["whistle_golden"] = {"pcm": _make_whistle([0.16, 0.24]).data, "loop": false}
 		_shared_pcm_cache["whistle_end"] = {"pcm": _make_whistle([0.15, 0.15, 0.32]).data, "loop": false}
 		_shared_pcm_cache["goal"] = {"pcm": _make_fanfare().data, "loop": false}
+		_shared_pcm_cache["post_hit"] = {"pcm": _make_post_clang().data, "loop": false}
+		_shared_pcm_cache["switch"] = {"pcm": _make_sweep(0.045, 720.0, 980.0, 0.24, 0.0, false).data, "loop": false}
+		_shared_pcm_cache["crowd_cheer"] = {"pcm": _make_crowd_cheer().data, "loop": false}
 		_shared_pcm_cache["bgm_match"] = {"pcm": _make_arcade_bgm_loop().data, "loop": true}
 	for sfx_key in _shared_pcm_cache.keys():
 		var entry: Dictionary = _shared_pcm_cache[sfx_key]
 		_streams[sfx_key] = _wrap_wav(entry["pcm"] as PackedByteArray, bool(entry["loop"]))
+
+func _make_post_clang() -> AudioStreamWAV:
+	var duration: float = 0.24
+	var count: int = maxi(1, int(duration * MIX_RATE))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var p1: float = 0.0
+	var p2: float = 0.0
+	for i in range(count):
+		var t: float = float(i) / float(count)
+		var env: float = pow(1.0 - t, 2.2)
+		p1 += TAU * 1180.0 / float(MIX_RATE)
+		p2 += TAU * 1795.0 / float(MIX_RATE)
+		var sample: float = clampf((sin(p1) * 0.55 + sin(p2) * 0.35) * 0.72 * env, -0.95, 0.95)
+		data.encode_s16(i * 2, int(sample * 32767.0))
+	return _wrap_wav(data, false)
+
+func _make_crowd_cheer() -> AudioStreamWAV:
+	var duration: float = 0.62
+	var count: int = maxi(1, int(duration * MIX_RATE))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4096
+	var lp: float = 0.0
+	var p_chord: float = 0.0
+	for i in range(count):
+		var t: float = float(i) / float(count)
+		var env: float = sin(t * PI)
+		var white: float = rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, white, 0.18)
+		p_chord += TAU * 261.63 / float(MIX_RATE)
+		var warm: float = sin(p_chord) * 0.12 + sin(p_chord * 1.5) * 0.08
+		var sample: float = clampf((lp * 0.48 + warm) * env, -0.92, 0.92)
+		data.encode_s16(i * 2, int(sample * 32767.0))
+	return _wrap_wav(data, false)
 
 func _make_sweep(duration: float, f_start: float, f_end: float, tone_gain: float, noise_gain: float, square_ish: bool) -> AudioStreamWAV:
 	var count: int = maxi(1, int(duration * MIX_RATE))
@@ -300,42 +339,59 @@ func _make_fanfare() -> AudioStreamWAV:
 	return _wrap_wav(data, false)
 
 func _make_arcade_bgm_loop() -> AudioStreamWAV:
-	# 16-step energetic arcade soccer bass + lead riff @ 150 BPM (0.10s per 16th -> 1.6s bar * 2 = 3.2s seamless loop)
+	# 64-step two-section (A/B) energetic arcade soccer anthem @ 150 BPM (6.4s seamless loop)
 	var step_dur: float = 0.10
 	var melody: Array[float] = [
+		# Section A (Main Stadium Riff)
 		329.63, 0.0, 392.00, 440.00, 493.88, 0.0, 392.00, 329.63,
 		293.66, 329.63, 392.00, 0.0, 440.00, 392.00, 329.63, 293.66,
 		329.63, 0.0, 392.00, 493.88, 587.33, 0.0, 493.88, 392.00,
-		440.00, 0.0, 392.00, 329.63, 293.66, 0.0, 246.94, 293.66
+		440.00, 0.0, 392.00, 329.63, 293.66, 0.0, 246.94, 293.66,
+		# Section B (Heroic Chorus Climb)
+		392.00, 0.0, 493.88, 587.33, 659.25, 0.0, 587.33, 493.88,
+		523.25, 0.0, 493.88, 440.00, 392.00, 440.00, 493.88, 0.0,
+		587.33, 0.0, 659.25, 587.33, 523.25, 493.88, 440.00, 392.00,
+		493.88, 0.0, 440.00, 392.00, 329.63, 0.0, 293.66, 329.63
 	]
 	var bass: Array[float] = [
+		# Section A Bass
 		82.41, 82.41, 164.81, 82.41, 82.41, 82.41, 164.81, 82.41,
 		73.42, 73.42, 146.83, 73.42, 98.00, 98.00, 110.00, 98.00,
 		82.41, 82.41, 164.81, 82.41, 123.47, 123.47, 146.83, 123.47,
-		110.00, 110.00, 98.00, 98.00, 73.42, 73.42, 98.00, 123.47
+		110.00, 110.00, 98.00, 98.00, 73.42, 73.42, 98.00, 123.47,
+		# Section B Bass
+		98.00, 98.00, 196.00, 98.00, 98.00, 98.00, 196.00, 98.00,
+		130.81, 130.81, 130.81, 110.00, 98.00, 98.00, 123.47, 98.00,
+		146.83, 146.83, 146.83, 130.81, 110.00, 110.00, 98.00, 98.00,
+		123.47, 123.47, 110.00, 98.00, 82.41, 82.41, 98.00, 123.47
 	]
 	var step_samples: int = int(step_dur * MIX_RATE)
 	var total_samples: int = step_samples * melody.size()
 	var data := PackedByteArray()
 	data.resize(total_samples * 2)
 
+	var inv_rate: float = TAU / float(MIX_RATE)
+	var inv_step: float = 1.0 / float(step_samples)
 	var lead_phase: float = 0.0
 	var bass_phase: float = 0.0
 	var idx: int = 0
 	for s in range(melody.size()):
-		var mf: float = melody[s]
-		var bf: float = bass[s]
+		var mf_inc: float = melody[s] * inv_rate
+		var bf_inc: float = bass[s] * inv_rate
+		var has_melody: bool = mf_inc > 0.0
+		var has_hat: bool = (s % 2 == 1)
+		var is_chorus: bool = (s >= 32)
 		for i in range(step_samples):
-			var t: float = float(i) / float(step_samples)
+			var t: float = float(i) * inv_step
 			var lead_val: float = 0.0
-			if mf > 0.0:
-				lead_phase += TAU * mf / float(MIX_RATE)
-				var l_env: float = (1.0 - t * 0.65)
-				lead_val = (signf(sin(lead_phase)) * 0.45 + sin(lead_phase) * 0.55) * 0.24 * l_env
-			bass_phase += TAU * bf / float(MIX_RATE)
-			var b_env: float = 1.0 - t * 0.45
-			var bass_val: float = sin(bass_phase) * 0.32 * b_env
-			var hat: float = (sin(float(i) * 1.9) * 0.07 * (1.0 - t)) if (s % 2 == 1 and t < 0.25) else 0.0
+			if has_melody:
+				lead_phase += mf_inc
+				var s_lead: float = sin(lead_phase)
+				var l_env: float = 1.0 - t * 0.62
+				lead_val = (signf(s_lead) * (0.48 if is_chorus else 0.42) + s_lead * 0.55) * 0.24 * l_env
+			bass_phase += bf_inc
+			var bass_val: float = sin(bass_phase) * 0.32 * (1.0 - t * 0.45)
+			var hat: float = (sin(float(i) * 1.9) * 0.07 * (1.0 - t)) if (has_hat and t < 0.25) else 0.0
 			var sample: float = clampf(lead_val + bass_val + hat, -0.90, 0.90)
 			data.encode_s16(idx * 2, int(sample * 32767.0))
 			idx += 1

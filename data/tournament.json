@@ -49,6 +49,71 @@
         "difficulty_modifier": 1.40
       }
     ]
+  },
+  "world_cup": {
+    "title": "Copa Mundial 9 Selecciones",
+    "description": "Desafía a las potencias mundiales (incluyendo Inglaterra, España y Francia) en 8 rondas eliminatorias.",
+    "match_duration_seconds": 60,
+    "target_score_to_win": 3,
+    "user_default_team": "team_brasil",
+    "rounds": [
+      {
+        "round_number": 1,
+        "name": "Fase Preliminar",
+        "opponent_team": "team_veteranos",
+        "level": 1,
+        "difficulty_modifier": 0.86
+      },
+      {
+        "round_number": 2,
+        "name": "Dieciseisavos",
+        "opponent_team": "team_estrellas",
+        "level": 2,
+        "difficulty_modifier": 0.94
+      },
+      {
+        "round_number": 3,
+        "name": "Octavos · Europa",
+        "opponent_team": "team_inglaterra",
+        "level": 3,
+        "difficulty_modifier": 1.02
+      },
+      {
+        "round_number": 4,
+        "name": "Cuartos · Clásico",
+        "opponent_team": "team_italia",
+        "level": 4,
+        "difficulty_modifier": 1.10
+      },
+      {
+        "round_number": 5,
+        "name": "Semifinal · Tiki-Taka",
+        "opponent_team": "team_espana",
+        "level": 5,
+        "difficulty_modifier": 1.18
+      },
+      {
+        "round_number": 6,
+        "name": "Final Sudamericana",
+        "opponent_team": "team_brasil",
+        "level": 6,
+        "difficulty_modifier": 1.26
+      },
+      {
+        "round_number": 7,
+        "name": "Superfinal Europea",
+        "opponent_team": "team_francia",
+        "level": 7,
+        "difficulty_modifier": 1.34
+      },
+      {
+        "round_number": 8,
+        "name": "Copa del Mundo (Jefe Final)",
+        "opponent_team": "team_argentina",
+        "level": 8,
+        "difficulty_modifier": 1.42
+      }
+    ]
   }
 }
 

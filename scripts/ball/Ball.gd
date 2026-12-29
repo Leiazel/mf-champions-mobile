@@ -41,6 +41,7 @@ var shot_power_rating: float = 0.0
 signal state_changed(new_state: State)
 signal possession_changed(new_carrier: CharacterBody2D)
 signal pass_completed(receiver: CharacterBody2D)
+signal post_hit(impact_pos: Vector2)
 
 func _ready() -> void:
 	add_to_group("ball")
@@ -149,6 +150,9 @@ func _move_with_bounce(delta: float) -> void:
 	var collision = move_and_collide(velocity * delta)
 	if collision:
 		var normal = collision.get_normal()
+		var collider := collision.get_collider()
+		if collider != null and str(collider.name).begins_with("Post"):
+			emit_signal("post_hit", collision.get_position())
 		velocity = velocity.bounce(normal) * bounce_restitution
 		target_receiver = null
 

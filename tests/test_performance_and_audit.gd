@@ -111,7 +111,7 @@ func test_tier_1_anti_stutter_caches_redraw_gating_and_single_clock() -> void:
 	assert_false(tc.is_processing(), "TouchControls _process stays disabled while shot button is not held")
 
 	# 7. Shared PCM cache & HUD texture pre-warming
-	assert_eq(ArcadeAudioManager._shared_pcm_cache.size(), 14, "ArcadeAudioManager caches all 14 synthesized PCM buffers statically")
+	assert_eq(ArcadeAudioManager._shared_pcm_cache.size(), 17, "ArcadeAudioManager caches all 17 synthesized PCM buffers statically (incl. post_hit, switch, crowd_cheer)")
 	assert_true(hud._icon_cache.size() >= 6, "Match startup pre-warms HUD player icons into _icon_cache")
 	var banner := hud.get_skill_banner() as SkillBanner
 	assert_true(banner._portrait_cache.size() >= 6, "Match startup pre-warms SkillBanner portraits into _portrait_cache")

@@ -37,6 +37,8 @@ var is_tournament_mode: bool = false
 var target_score_to_win: int = 0
 var current_ai_difficulty: float = 1.0
 var tournament_config: Dictionary = {}
+var tournament_cups: Dictionary = {}
+var tournament_cup_id: String = "continental"
 var tournament_rounds: Array[Dictionary] = []
 var tournament_user_team_index: int = 4
 var tournament_round_index: int = 0
@@ -45,6 +47,13 @@ var tournament_has_save: bool = false
 var tournament_save_path: String = "user://tournament_save.json"
 var settings_save_path: String = "user://settings.cfg"
 var tap_field_actions_enabled: bool = false
+var match_stats: Dictionary = {
+	"shots_home": 0, "shots_away": 0,
+	"saves_home": 0, "saves_away": 0,
+	"passes_home": 0, "passes_away": 0,
+	"steals_home": 0, "steals_away": 0,
+	"hissatsu_home": 0, "hissatsu_away": 0
+}
 
 var last_quick_home_index: int = 4
 var last_quick_away_index: int = 2
@@ -188,6 +197,8 @@ func _connect_hud_signals() -> void:
 		hud.match_start_requested.connect(_on_match_start_requested)
 	if hud.has_signal("tournament_round_requested") and not hud.tournament_round_requested.is_connected(_on_tournament_round_requested):
 		hud.tournament_round_requested.connect(_on_tournament_round_requested)
+	if hud.has_signal("tournament_cup_selected") and not hud.tournament_cup_selected.is_connected(_on_tournament_cup_selected):
+		hud.tournament_cup_selected.connect(_on_tournament_cup_selected)
 	if hud.has_signal("pause_action_requested") and not hud.pause_action_requested.is_connected(_on_pause_action_requested):
 		hud.pause_action_requested.connect(_on_pause_action_requested)
 	if hud.has_signal("result_action_requested") and not hud.result_action_requested.is_connected(_on_result_action_requested):
@@ -406,6 +417,15 @@ func start_tournament_round(user_team_idx: int, round_idx: int = 0, start_new: b
 	]
 	_begin_configured_match(round_title)
 
+func _reset_match_stats() -> void:
+	match_stats = {
+		"shots_home": 0, "shots_away": 0,
+		"saves_home": 0, "saves_away": 0,
+		"passes_home": 0, "passes_away": 0,
+		"steals_home": 0, "steals_away": 0,
+		"hissatsu_home": 0, "hissatsu_away": 0
+	}
+
 func _begin_configured_match(badge_text: String) -> void:
 	is_in_menu = false
 	is_paused = false
@@ -415,6 +435,7 @@ func _begin_configured_match(badge_text: String) -> void:
 	away_score = 0
 	elapsed_time = 0.0
 	goal_reset_timer = 0.0
+	_reset_match_stats()
 
 	_apply_matchup(0)
 	_set_goals_scoring_enabled(true)
@@ -435,26 +456,56 @@ func _begin_configured_match(badge_text: String) -> void:
 		audio_manager.call("play_sfx", "whistle_kickoff")
 
 # ==============================================================================
-# TOURNAMENT DATA & PERSISTENCE
+# TOURNAMENT DATA & PERSISTENCE (CONTINENTAL 6-ROUND & WORLD CUP 8-ROUND)
 # ==============================================================================
 
 func _load_tournament_config() -> void:
+	tournament_cups.clear()
 	tournament_config.clear()
 	tournament_rounds.clear()
 	if not FileAccess.file_exists("res://data/tournament.json"):
 		return
 	var file := FileAccess.open("res://data/tournament.json", FileAccess.READ)
 	var parsed = JSON.parse_string(file.get_as_text()) if file else null
-	if parsed is Dictionary and parsed.has("tournament"):
-		tournament_config = parsed["tournament"]
-		var raw_rounds: Array = tournament_config.get("rounds", [])
-		for r in raw_rounds:
-			if r is Dictionary:
-				var r_copy: Dictionary = r.duplicate(true)
-				var opp_idx: int = _find_team_index_by_id(str(r_copy.get("opponent_team", "")))
-				if opp_idx >= 0 and opp_idx < team_catalog.size():
-					r_copy["opponent_label"] = str(team_catalog[opp_idx].get("name", r_copy.get("opponent_team", "")))
-				tournament_rounds.append(r_copy)
+	if parsed is Dictionary:
+		if parsed.has("tournament") and parsed["tournament"] is Dictionary:
+			tournament_cups["continental"] = parsed["tournament"]
+		if parsed.has("world_cup") and parsed["world_cup"] is Dictionary:
+			tournament_cups["world_cup"] = parsed["world_cup"]
+	_apply_active_cup_config(tournament_cup_id)
+
+func _apply_active_cup_config(cup_id: String) -> void:
+	tournament_config = {}
+	tournament_rounds.clear()
+	var resolved_id := cup_id if tournament_cups.has(cup_id) else "continental"
+	tournament_cup_id = resolved_id
+	if not tournament_cups.has(resolved_id):
+		return
+	tournament_config = (tournament_cups[resolved_id] as Dictionary).duplicate(true)
+	var raw_rounds: Array = tournament_config.get("rounds", [])
+	for r in raw_rounds:
+		if r is Dictionary:
+			var r_copy: Dictionary = r.duplicate(true)
+			var opp_idx: int = _find_team_index_by_id(str(r_copy.get("opponent_team", "")))
+			if opp_idx >= 0 and opp_idx < team_catalog.size():
+				r_copy["opponent_label"] = str(team_catalog[opp_idx].get("name", r_copy.get("opponent_team", "")))
+			tournament_rounds.append(r_copy)
+
+func set_tournament_cup(cup_id: String) -> void:
+	if tournament_cups.is_empty():
+		_load_tournament_config()
+	if not tournament_cups.has(cup_id) or cup_id == tournament_cup_id:
+		return
+	_apply_active_cup_config(cup_id)
+	tournament_round_index = 0
+	tournament_completed = false
+
+func _on_tournament_cup_selected(cup_id: String) -> void:
+	if audio_manager != null:
+		audio_manager.call("play_sfx", "ui_click")
+	set_tournament_cup(cup_id)
+	if is_in_menu and hud != null and hud.has_method("show_match_setup"):
+		hud.call("show_match_setup", team_catalog, _build_tournament_ui_info(true))
 
 func _find_team_index_by_id(team_id_str: String) -> int:
 	for i in range(team_catalog.size()):
@@ -464,6 +515,7 @@ func _find_team_index_by_id(team_id_str: String) -> int:
 
 func save_tournament_progress() -> void:
 	var payload := {
+		"cup_id": tournament_cup_id,
 		"user_team_index": tournament_user_team_index,
 		"current_round_index": tournament_round_index,
 		"completed": tournament_completed
@@ -482,6 +534,9 @@ func load_tournament_progress() -> bool:
 		return false
 	var parsed = JSON.parse_string(file.get_as_text())
 	if parsed is Dictionary:
+		var saved_cup: String = str(parsed.get("cup_id", "continental"))
+		if tournament_cups.has(saved_cup):
+			_apply_active_cup_config(saved_cup)
 		tournament_user_team_index = clampi(int(parsed.get("user_team_index", 4)), 0, maxi(0, team_catalog.size() - 1))
 		tournament_round_index = clampi(int(parsed.get("current_round_index", 0)), 0, maxi(0, tournament_rounds.size() - 1))
 		tournament_completed = bool(parsed.get("completed", false))
@@ -496,6 +551,8 @@ func _build_tournament_ui_info(prefer_tournament: bool = true) -> Dictionary:
 			int(tournament_config.get("match_duration_seconds", 60)),
 			int(tournament_config.get("target_score_to_win", 3))
 		],
+		"cup_id": tournament_cup_id,
+		"has_world_cup": tournament_cups.has("world_cup"),
 		"rounds": tournament_rounds,
 		"saved_team_index": tournament_user_team_index,
 		"saved_round_index": tournament_round_index,
@@ -817,6 +874,8 @@ func _connect_ball() -> void:
 		return
 	if ball.has_signal("pass_completed") and not ball.pass_completed.is_connected(_on_ball_pass_completed):
 		ball.pass_completed.connect(_on_ball_pass_completed)
+	if ball.has_signal("post_hit") and not ball.post_hit.is_connected(_on_ball_post_hit):
+		ball.post_hit.connect(_on_ball_post_hit)
 
 func _refresh_actor_caches() -> void:
 	_all_match_actors.clear()
@@ -1105,7 +1164,11 @@ func _update_bottom_hud() -> void:
 	if hud == null or not hud.has_method("update_bottom_hud"):
 		return
 	var all_p: Array = _all_match_actors if not _all_match_actors.is_empty() else (players_container.get_children() if players_container != null else [])
-	hud.call("update_bottom_hud", _get_active_player(), _get_featured_away_player(), all_p, ball)
+	var active_p := _get_active_player()
+	hud.call("update_bottom_hud", active_p, _get_featured_away_player(), all_p, ball)
+	if hud.has_method("update_offscreen_indicators") and get_viewport() != null:
+		var user_has_ball: bool = ball != null and ball.current_state == Ball.State.CONTROLADA and is_instance_valid(ball.carrier) and str(ball.carrier.get("team_id")) == "team_user"
+		hud.call("update_offscreen_indicators", all_p, ball, get_viewport().get_canvas_transform(), user_has_ball)
 
 # ==============================================================================
 # PHYSICS TICK, COUNTDOWN, GOLDEN GOAL & MATCH COMPLETION
@@ -1117,9 +1180,12 @@ func _physics_process(delta: float) -> void:
 
 	var active_player := _get_active_player()
 	if active_player != _last_active_player:
+		var had_prev := is_instance_valid(_last_active_player)
 		_last_active_player = active_player
 		if active_player != null and _current_virtual_move.length_squared() > 0.0001:
 			active_player.set_virtual_move(_current_virtual_move)
+		if had_prev and active_player != null and elapsed_time > 0.15 and audio_manager != null:
+			audio_manager.call("play_sfx", "switch")
 
 	elapsed_time += delta
 	_update_hud_clock()
@@ -1197,8 +1263,8 @@ func _finish_match() -> void:
 			if round_num >= total_rounds:
 				is_champion = true
 				tournament_completed = true
-				headline = "🏆 ¡CAMPEÓN CONTINENTAL! 🏆"
-				subtitle = "¡Has vencido a las 6 leyendas continentales y conquistado la Copa!"
+				headline = "🏆 ¡CAMPEÓN DEL MUNDO! 🏆" if tournament_cup_id == "world_cup" else "🏆 ¡CAMPEÓN CONTINENTAL! 🏆"
+				subtitle = "¡Has vencido a las %d leyendas y conquistado la Copa!" % total_rounds
 			else:
 				tournament_round_index += 1
 				var next_r: Dictionary = tournament_rounds[tournament_round_index] if tournament_round_index < tournament_rounds.size() else {}
@@ -1226,7 +1292,8 @@ func _finish_match() -> void:
 			"home_name": home_team_name,
 			"away_name": away_team_name,
 			"home_score": home_score,
-			"away_score": away_score
+			"away_score": away_score,
+			"stats": match_stats.duplicate()
 		})
 
 func _update_camera_tracking(delta: float) -> void:
@@ -1264,6 +1331,7 @@ func _on_goal_right_scored(_goal_name: String) -> void:
 	_vibrate(250)
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "goal")
+		audio_manager.call("play_sfx", "crowd_cheer")
 	if ball != null:
 		_spawn_vfx_burst(ball.global_position, Color(1.0, 0.84, 0.18), 1.75, 0.55)
 	if hud != null:
@@ -1282,6 +1350,7 @@ func _on_goal_left_scored(_goal_name: String) -> void:
 	_vibrate(200)
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "goal", 0.88)
+		audio_manager.call("play_sfx", "crowd_cheer", 0.85)
 	if ball != null:
 		_spawn_vfx_burst(ball.global_position, Color(0.95, 0.35, 0.25), 1.65, 0.55)
 	if hud != null:
@@ -1292,6 +1361,13 @@ func _on_goal_left_scored(_goal_name: String) -> void:
 			hud.display_skill_banner(away_team_name, msg, "EARTH")
 	if camera != null:
 		camera.add_trauma(0.65)
+
+func _on_ball_post_hit(impact_pos: Vector2) -> void:
+	if audio_manager != null:
+		audio_manager.call("play_sfx", "post_hit")
+	_spawn_vfx_burst(impact_pos, Color(1.0, 0.92, 0.45), 0.75, 0.26)
+	if camera != null:
+		camera.add_trauma(0.25)
 
 func _element_for_ability_type(ab_type: String) -> String:
 	match ab_type:
@@ -1310,6 +1386,10 @@ func _color_for_ability_type(ab_type: String) -> Color:
 	return Color(1.0, 0.75, 0.20)
 
 func _on_player_ability_activated(p: Player, ab_name: String, ab_type: String) -> void:
+	if p.team_id == "team_user":
+		match_stats["hissatsu_home"] = int(match_stats.get("hissatsu_home", 0)) + 1
+	else:
+		match_stats["hissatsu_away"] = int(match_stats.get("hissatsu_away", 0)) + 1
 	var elem := _element_for_ability_type(ab_type)
 	_vibrate(150)
 	if audio_manager != null:
@@ -1321,6 +1401,11 @@ func _on_player_ability_activated(p: Player, ab_name: String, ab_type: String) -
 	trigger_hissatsu_banner(p.player_name.to_upper(), ab_name.to_upper(), elem, p.portrait_path)
 
 func _on_player_ability_impact(p: Player, _ab_name: String, ab_type: String, hit_connected: bool) -> void:
+	if ab_type == "shot" and hit_connected:
+		if p.team_id == "team_user":
+			match_stats["shots_home"] = int(match_stats.get("shots_home", 0)) + 1
+		else:
+			match_stats["shots_away"] = int(match_stats.get("shots_away", 0)) + 1
 	if skill_fsm != null:
 		var st := int(skill_fsm.get("current_state"))
 		if st == 1 or st == 2: # STARTUP or ACTIVE
@@ -1335,6 +1420,10 @@ func _on_player_ability_impact(p: Player, _ab_name: String, ab_type: String, hit
 		camera.add_trauma(0.55 if hit_connected else 0.28)
 
 func _on_goalkeeper_ability_activated(gk: CharacterBody2D, ab_name: String, portrait_path: String) -> void:
+	if str(gk.get("team_id")) == "team_user":
+		match_stats["hissatsu_home"] = int(match_stats.get("hissatsu_home", 0)) + 1
+	else:
+		match_stats["hissatsu_away"] = int(match_stats.get("hissatsu_away", 0)) + 1
 	_vibrate(120)
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "gk_save")
@@ -1343,9 +1432,14 @@ func _on_goalkeeper_ability_activated(gk: CharacterBody2D, ab_name: String, port
 	trigger_hissatsu_banner(gk_name.to_upper(), ab_name.to_upper(), "EARTH", portrait_path)
 
 func _on_goalkeeper_shot_saved(gk: CharacterBody2D) -> void:
+	if str(gk.get("team_id")) == "team_user":
+		match_stats["saves_home"] = int(match_stats.get("saves_home", 0)) + 1
+	else:
+		match_stats["saves_away"] = int(match_stats.get("saves_away", 0)) + 1
 	_vibrate(80)
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "gk_save", 1.08)
+		audio_manager.call("play_sfx", "crowd_cheer", 1.06)
 	_spawn_vfx_burst(gk.global_position, Color(0.98, 0.88, 0.35), 1.0, 0.34)
 	if camera != null:
 		camera.add_trauma(0.35)
@@ -1358,10 +1452,14 @@ func _on_goalkeeper_shot_saved(gk: CharacterBody2D) -> void:
 func _on_ball_pass_completed(receiver: CharacterBody2D) -> void:
 	if not is_instance_valid(receiver):
 		return
+	var recv_team: String = str(receiver.get("team_id"))
+	if recv_team == "team_user":
+		match_stats["passes_home"] = int(match_stats.get("passes_home", 0)) + 1
+	else:
+		match_stats["passes_away"] = int(match_stats.get("passes_away", 0)) + 1
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "pass", 1.14)
 	_spawn_vfx_burst(receiver.global_position, Color(0.35, 0.95, 0.62), 0.65, 0.24)
-	var recv_team: String = str(receiver.get("team_id"))
 	if not _all_match_actors.is_empty():
 		for node in _all_match_actors:
 			if is_instance_valid(node) and str(node.get("team_id")) == recv_team and node.has_method("reduce_ability_cooldown"):
@@ -1372,6 +1470,10 @@ func _on_ball_pass_completed(receiver: CharacterBody2D) -> void:
 				node.call("reduce_ability_cooldown", PASS_COOLDOWN_REDUCTION)
 
 func _on_player_ball_stolen(tackler: Player, _victim: Player) -> void:
+	if tackler.team_id == "team_user":
+		match_stats["steals_home"] = int(match_stats.get("steals_home", 0)) + 1
+	else:
+		match_stats["steals_away"] = int(match_stats.get("steals_away", 0)) + 1
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "steal")
 	if tackler.has_method("reduce_ability_cooldown"):
@@ -1390,7 +1492,12 @@ func _on_player_shot_charge_started(_p: Player) -> void:
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "charge")
 
-func _on_player_shot_executed(_p: Player, _speed: float, charge_factor: float) -> void:
+func _on_player_shot_executed(p: Player, _speed: float, charge_factor: float) -> void:
+	if is_instance_valid(p):
+		if p.team_id == "team_user":
+			match_stats["shots_home"] = int(match_stats.get("shots_home", 0)) + 1
+		else:
+			match_stats["shots_away"] = int(match_stats.get("shots_away", 0)) + 1
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "shot", lerpf(0.92, 1.18, charge_factor))
 
