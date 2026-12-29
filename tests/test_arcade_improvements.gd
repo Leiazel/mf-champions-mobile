@@ -521,6 +521,53 @@ func test_tier_3_hissatsu_gk_duel_merit_and_tournament() -> void:
 	assert_true(m2.is_match_finished, "Final Boss round finishes at 3 goals")
 	assert_true(m2.tournament_completed, "Winning Round 6 marks tournament_completed = true")
 
+	# 5. P2 Gameplay Feel: Mirror Kit Shader, FW Kickoff, GK Intercept Prediction, Leading Pass & Hitstop Whiff Sync
+	m2.start_tournament_round(4, 4, false) # Round 5: Brasil vs Brasil Élite (mirror match)
+	assert_true(m2.away_kit_swapped, "Mirror match flags away_kit_swapped = true")
+	var rival_mirror := m2.players_container.get_node_or_null("RivalPlayer1") as Player
+	assert_true(rival_mirror.anim_sprite.material is ShaderMaterial, "Mirror match activates kit_color_swap ShaderMaterial on rival players")
+	var home_mirror := m2.players_container.get_node_or_null("UserPlayer4") as Player
+	assert_true(home_mirror.is_user_controlled, "Kickoff starts controlling UserPlayer4 (FW closest to center)")
+	assert_null(home_mirror.anim_sprite.material, "Home team preserves native sprites without shader override")
+
+	# GK trajectory prediction projects angled shots to patrol_x
+	var gk_pred := m2.players_container.get_node_or_null("GoalkeeperRight") as Goalkeeper
+	m2.ball.global_position = Vector2(1510.0, -80.0)
+	m2.ball.velocity = Vector2(1000.0, 700.0) # In 0.2s reaches x=1710 at y = -80 + 140 = +60
+	var pred_y := gk_pred.predict_intercept_y()
+	assert_almost_eq(pred_y, 60.0, 2.0, "Goalkeeper predict_intercept_y projects angled shot to patrol_x (+60)")
+
+	# Leading pass anticipates moving teammate velocity
+	var passer := m2.players_container.get_node_or_null("UserPlayer2") as Player
+	var runner := m2.players_container.get_node_or_null("UserPlayer4") as Player
+	passer.global_position = Vector2(0.0, 0.0)
+	runner.global_position = Vector2(400.0, 0.0)
+	runner.velocity = Vector2(0.0, 300.0)
+	m2.ball.global_position = Vector2(0.0, 0.0)
+	m2.ball.pass_to(runner, 800.0, passer)
+	assert_true(m2.ball.velocity.y > 20.0, "Ball.pass_to leads moving teammate in their velocity direction")
+
+	# Whiffed Hissatsu skips HITSTOP cleanly
+	if m2.skill_fsm != null and m2.skill_fsm.has_method("cancel"):
+		m2.skill_fsm.call("cancel")
+	home_mirror.has_ball = false
+	home_mirror.ability_type = "shot"
+	home_mirror.ability_cooldown = 0.0
+	home_mirror._activate_special_ability()
+	for _j in range(25):
+		home_mirror._physics_process(0.016)
+		m2.skill_fsm.call("process_step", 0.016)
+	assert_false(bool(m2.skill_fsm.get("hit_connected")), "Whiffed shot Hissatsu without ball reports hit_connected = false")
+	assert_almost_eq(Engine.time_scale, 1.0, 0.001, "Whiffed Hissatsu does not trigger phantom hitstop")
+
+	# Unscaled camera shake advances noise_y cleanly during hitstop
+	m2.camera.trauma = 0.8
+	var ny_before: float = m2.camera.noise_y
+	Engine.time_scale = 0.04
+	m2.camera.update_camera(0.016 * 0.04, m2.ball, null, home_mirror)
+	Engine.time_scale = 1.0
+	assert_true(m2.camera.noise_y - ny_before > 1.0, "DynamicCamera2D advances shake unscaled during hitstop micro-pause")
+
 	m2.free()
 	if FileAccess.file_exists(TEMP_SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_SAVE_PATH))

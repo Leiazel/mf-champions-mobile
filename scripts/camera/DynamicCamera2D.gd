@@ -132,10 +132,13 @@ func update_camera(delta: float, ball: Node2D = null, carrier: CharacterBody2D =
 	var new_zoom = lerpf(zoom.x, target_zoom_val, 1.0 - exp(-zoom_rate * delta))
 	zoom = Vector2(new_zoom, new_zoom)
 
-	# 5. Procedural camera shake
+	# 5. Procedural camera shake (unscaled during hitstop so impacts still punch crisply)
 	if trauma > 0.0:
-		trauma = maxf(0.0, trauma - trauma_decay * delta)
-		noise_y += delta * 140.0
+		var shake_delta: float = delta
+		if Engine.time_scale > 0.001 and Engine.time_scale < 0.25:
+			shake_delta = minf(delta / Engine.time_scale, 0.05)
+		trauma = maxf(0.0, trauma - trauma_decay * shake_delta)
+		noise_y += shake_delta * 140.0
 		var shake_intensity = trauma * trauma
 
 		var n_x = noise.get_noise_2d(noise_y, 0.0) if noise else (randf() * 2.0 - 1.0)
