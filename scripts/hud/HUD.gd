@@ -218,15 +218,27 @@ func _load_cached_texture(path: String) -> Texture2D:
 	return tex
 
 func preload_match_assets(icon_paths: Array, portrait_paths: Array) -> void:
+	var keep_icons: Dictionary = {}
 	for p in icon_paths:
 		var s := str(p)
 		if not s.is_empty():
+			keep_icons[s] = true
 			_load_cached_texture(s)
-	if skill_banner != null and skill_banner.has_method("preload_portrait"):
-		for p in portrait_paths:
-			var s := str(p)
-			if not s.is_empty():
-				skill_banner.call("preload_portrait", s)
+	var stale_icons: Array = []
+	for key in _icon_cache.keys():
+		var k_str := str(key)
+		if k_str.ends_with("_icon.png") and not keep_icons.has(k_str):
+			stale_icons.append(key)
+	for key in stale_icons:
+		_icon_cache.erase(key)
+	if skill_banner != null:
+		if skill_banner.has_method("prune_portraits"):
+			skill_banner.call("prune_portraits", portrait_paths)
+		if skill_banner.has_method("preload_portrait"):
+			for p in portrait_paths:
+				var s := str(p)
+				if not s.is_empty():
+					skill_banner.call("preload_portrait", s)
 
 # ==============================================================================
 # BROADCAST BOTTOM-CENTER HUD DOCK & STATUS BADGE

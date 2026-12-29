@@ -147,6 +147,19 @@ func _exit_tree() -> void:
 func preload_portrait(path: String) -> void:
 	_load_portrait_texture(path)
 
+func prune_portraits(keep_paths: Array) -> void:
+	var keep_set: Dictionary = {}
+	for p in keep_paths:
+		var s := str(p)
+		if not s.is_empty():
+			keep_set[s] = true
+	var to_remove: Array = []
+	for key in _portrait_cache.keys():
+		if not keep_set.has(key):
+			to_remove.append(key)
+	for key in to_remove:
+		_portrait_cache.erase(key)
+
 func _load_portrait_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
