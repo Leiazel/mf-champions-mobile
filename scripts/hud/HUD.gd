@@ -158,8 +158,67 @@ func _ready() -> void:
 	_build_bottom_hud_if_needed()
 	_build_status_badge_if_needed()
 	_build_pause_menu_if_needed()
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
+	apply_responsive_layout(_get_layout_viewport_size())
 	update_all()
 	_sync_touch_menu_block()
+
+func _get_layout_viewport_size() -> Vector2:
+	var vp := get_viewport()
+	if vp != null:
+		var rect_size := vp.get_visible_rect().size
+		if rect_size.x > 0.0 and rect_size.y > 0.0:
+			return rect_size
+	return Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+
+func _on_viewport_size_changed() -> void:
+	apply_responsive_layout(_get_layout_viewport_size())
+
+func _center_panel_in_viewport(panel: Control, vp_size: Vector2) -> void:
+	if not is_instance_valid(panel):
+		return
+	var px := maxf(12.0, (vp_size.x - panel.size.x) * 0.5)
+	var py := maxf(12.0, (vp_size.y - panel.size.y) * 0.5)
+	panel.position = Vector2(px, py)
+
+func apply_responsive_layout(vp_size: Vector2) -> void:
+	var w := vp_size.x if vp_size.x > 0.0 else VIEWPORT_WIDTH
+	var h := vp_size.y if vp_size.y > 0.0 else VIEWPORT_HEIGHT
+	var cx := w * 0.5
+
+	if is_instance_valid(scoreboard_panel):
+		scoreboard_panel.position = Vector2(cx - SCOREBOARD_SIZE.x * 0.5, 14.0)
+
+	if is_instance_valid(status_badge):
+		status_badge.position = Vector2(cx - STATUS_BADGE_SIZE.x * 0.5, 70.0)
+
+	var dock_y := h - 92.0
+	if is_instance_valid(mini_radar):
+		mini_radar.position = Vector2(cx - RADAR_SIZE.x * 0.5, dock_y)
+	if is_instance_valid(bottom_home_card):
+		bottom_home_card.position = Vector2(cx - RADAR_SIZE.x * 0.5 - 10.0 - PLAYER_CARD_SIZE.x, dock_y)
+	if is_instance_valid(bottom_away_card):
+		bottom_away_card.position = Vector2(cx + RADAR_SIZE.x * 0.5 + 10.0, dock_y)
+
+	if is_instance_valid(skill_banner):
+		var target_on := Vector2(w - 360.0, 68.0)
+		var target_off := Vector2(w + 40.0, 68.0)
+		skill_banner.set("onscreen_position", target_on)
+		skill_banner.set("offscreen_position", target_off)
+		if not bool(skill_banner.get("is_active")):
+			skill_banner.position = target_off
+
+	if is_instance_valid(pause_layer):
+		var pause_panel := pause_layer.get_node_or_null("PausePanel") as Control
+		_center_panel_in_viewport(pause_panel, Vector2(w, h))
+	if is_instance_valid(menu_layer):
+		var setup_panel := menu_layer.get_node_or_null("SetupPanel") as Control
+		_center_panel_in_viewport(setup_panel, Vector2(w, h))
+	if is_instance_valid(result_layer):
+		var result_panel := result_layer.get_node_or_null("ResultPanel") as Control
+		_center_panel_in_viewport(result_panel, Vector2(w, h))
 
 func _ensure_touch_controls() -> void:
 	touch_controls = get_node_or_null("TouchControls") as Control
@@ -560,8 +619,9 @@ func _build_pause_menu_if_needed() -> void:
 	pause_layer.add_child(dim)
 
 	var panel := PanelContainer.new()
-	panel.position = Vector2(340, 68)
+	panel.name = "PausePanel"
 	panel.size = Vector2(600, 584)
+	_center_panel_in_viewport(panel, _get_layout_viewport_size())
 	var st := StyleBoxFlat.new()
 	st.bg_color = THEME_BG_CREAM
 	st.border_color = THEME_GOLD
@@ -754,8 +814,9 @@ func show_match_setup(teams: Array[Dictionary], tournament_info: Dictionary = {}
 	menu_layer.add_child(backdrop)
 
 	var panel := PanelContainer.new()
-	panel.position = Vector2(80, 22)
+	panel.name = "SetupPanel"
 	panel.size = Vector2(1120, 676)
+	_center_panel_in_viewport(panel, _get_layout_viewport_size())
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = THEME_BG_CREAM
 	panel_style.border_color = THEME_GOLD
@@ -1352,8 +1413,9 @@ func show_match_result(info: Dictionary) -> void:
 	result_layer.add_child(dim)
 
 	var panel := PanelContainer.new()
-	panel.position = Vector2(290, 120)
+	panel.name = "ResultPanel"
 	panel.size = Vector2(700, 480)
+	_center_panel_in_viewport(panel, _get_layout_viewport_size())
 	var st := StyleBoxFlat.new()
 	var user_won: bool = bool(info.get("user_won", true))
 	st.bg_color = THEME_BG_CREAM

@@ -86,8 +86,8 @@ func _draw() -> void:
 	var half_w = field_half_width
 	var half_h = field_half_height
 
-	# 1. Outer grass and gold tournament border
-	var rect_outer = Rect2(-half_w - 320, -half_h - 240, field_width + 640, field_height + 480)
+	# 1. Outer grass and gold tournament border (generous apron for 20:9 / 21:9 expand viewports)
+	var rect_outer = Rect2(-half_w - 900, -half_h - 600, field_width + 1800, field_height + 1200)
 	draw_rect(rect_outer, grass_outer, true)
 	draw_rect(Rect2(-half_w - 18, -half_h - 18, field_width + 36, field_height + 36), gold_accent, false, 2.5)
 	draw_rect(Rect2(-half_w, -half_h, field_width, field_height), grass_dark, true)
