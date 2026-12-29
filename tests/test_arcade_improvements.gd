@@ -40,7 +40,7 @@ func test_tier_1_audio_controls_charging_and_bottom_hud() -> void:
 	# 1. Procedural Audio Synthesis
 	var audio: Node = m.audio_manager
 	assert_not_null(audio, "ArcadeAudioManager must be instantiated in Match")
-	for sfx_key in ["ui_click", "pass", "charge", "shot", "slide", "steal", "hissatsu_start", "hissatsu_hit", "gk_save", "whistle_kickoff", "whistle_golden", "whistle_end", "goal", "bgm_match"]:
+	for sfx_key in ["ui_click", "pass", "charge", "shot", "slide", "steal", "hissatsu_start", "hissatsu_hit", "gk_save", "whistle_kickoff", "whistle_golden", "whistle_end", "goal", "post_hit", "switch", "crowd_cheer", "bgm_match"]:
 		assert_true(audio.call("has_sound", sfx_key), "Synthesized sound '%s' must exist in library" % sfx_key)
 
 	audio.call("set_sfx_enabled", false)
@@ -567,6 +567,40 @@ func test_tier_3_hissatsu_gk_duel_merit_and_tournament() -> void:
 	m2.camera.update_camera(0.016 * 0.04, m2.ball, null, home_mirror)
 	Engine.time_scale = 1.0
 	assert_true(m2.camera.noise_y - ny_before > 1.0, "DynamicCamera2D advances shake unscaled during hitstop micro-pause")
+
+	# 6. P2 Content & Polish: 8-Round World Cup, Match Stats Overlay & Offscreen Indicators
+	m2.set_tournament_cup("world_cup")
+	assert_eq(m2.tournament_cup_id, "world_cup", "set_tournament_cup switches to world_cup")
+	assert_eq(m2.tournament_rounds.size(), 8, "World Cup loads 8 rounds featuring all 9 teams")
+	var wc_opponents: Array[String] = []
+	for r_item in m2.tournament_rounds:
+		wc_opponents.append(str(r_item.get("opponent_team", "")))
+	assert_true(wc_opponents.has("team_inglaterra"), "World Cup includes team_inglaterra")
+	assert_true(wc_opponents.has("team_espana"), "World Cup includes team_espana")
+	assert_true(wc_opponents.has("team_francia"), "World Cup includes team_francia")
+
+	# Match stats tracking & MatchStatsCard display
+	m2.start_quick_match(4, 2, 60.0)
+	var stat_p := m2._get_active_player()
+	m2._on_player_shot_executed(stat_p, 1000.0, 0.8)
+	m2._on_ball_pass_completed(stat_p)
+	m2._on_player_ball_stolen(stat_p, rival_mirror)
+	assert_eq(int(m2.match_stats["shots_home"]), 1, "match_stats tracks home shots")
+	assert_eq(int(m2.match_stats["passes_home"]), 1, "match_stats tracks home passes")
+	assert_eq(int(m2.match_stats["steals_home"]), 1, "match_stats tracks home steals")
+	m2.home_score = 2
+	m2.away_score = 1
+	m2._finish_match()
+	assert_not_null(m2.hud.result_layer.find_child("MatchStatsCard", true, false), "MatchResultOverlay renders MatchStatsCard")
+
+	# OffscreenIndicators detects offscreen ball & teammate while keeping top-left sightline clear
+	var ind_node: Node2D = m2.hud.offscreen_indicators
+	assert_not_null(ind_node, "OffscreenIndicators Node2D exists on HUD")
+	m2.ball.global_position = Vector2(3200.0, 0.0)
+	ind_node.call("update_indicators", m2._all_match_actors, m2.ball, Transform2D.IDENTITY, Vector2(1280.0, 720.0), m2.resolved_home_color, false)
+	assert_true(int(ind_node.call("get_active_indicator_count")) >= 1, "OffscreenIndicators emits directional arrow when ball is offscreen")
+	m2.hud.hide_match_result()
+	assert_true(m2.hud.is_top_left_unobstructed(), "OffscreenIndicators Node2D preserves 100% unobstructed top-left Control sightline")
 
 	m2.free()
 	if FileAccess.file_exists(TEMP_SAVE_PATH):

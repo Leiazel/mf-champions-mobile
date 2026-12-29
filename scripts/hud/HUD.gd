@@ -41,6 +41,7 @@ const THEME_TEXT_MUTED: Color = Color(0.44, 0.26, 0.22, 1.0)
 const SkillBannerScript = preload("res://scripts/hud/SkillBanner.gd")
 const TouchControlsScript = preload("res://scripts/hud/TouchControls.gd")
 const MiniRadarScript = preload("res://scripts/hud/MiniRadar.gd")
+const OffscreenIndicatorsScript = preload("res://scripts/hud/OffscreenIndicators.gd")
 
 # Properties
 var home_score: int = 0
@@ -60,6 +61,7 @@ var selected_quick_duration: float = 90.0
 var bottom_home_card: PanelContainer = null
 var bottom_away_card: PanelContainer = null
 var mini_radar: Control = null
+var offscreen_indicators: Node2D = null
 var status_badge: PanelContainer = null
 var status_badge_label: Label = null
 var pause_layer: Control = null
@@ -77,6 +79,7 @@ var _last_away_score: int = -1
 signal match_start_requested(home_index: int, away_index: int)
 signal quick_match_requested(home_index: int, away_index: int, duration_seconds: float)
 signal tournament_round_requested(user_team_index: int, round_index: int, start_new: bool)
+signal tournament_cup_selected(cup_id: String)
 signal pause_action_requested(action: String)
 signal result_action_requested(action: String)
 signal virtual_move_changed(vector: Vector2)
@@ -372,6 +375,17 @@ func _build_bottom_hud_if_needed() -> void:
 		bottom_away_card = built_away["panel"]
 		_away_card_refs = built_away
 		add_child(bottom_away_card)
+
+	offscreen_indicators = get_node_or_null("OffscreenIndicators") as Node2D
+	if offscreen_indicators == null:
+		offscreen_indicators = OffscreenIndicatorsScript.new()
+		offscreen_indicators.name = "OffscreenIndicators"
+		add_child(offscreen_indicators)
+
+func update_offscreen_indicators(all_players: Array, ball_node: Node2D, canvas_xform: Transform2D, user_has_ball: bool) -> void:
+	_build_bottom_hud_if_needed()
+	if offscreen_indicators != null and offscreen_indicators.has_method("update_indicators"):
+		offscreen_indicators.call("update_indicators", all_players, ball_node, canvas_xform, _get_layout_viewport_size(), home_team_color, user_has_ball)
 
 func _create_bottom_player_card(node_name: String, pos: Vector2, is_home: bool) -> Dictionary:
 	var panel := PanelContainer.new()
@@ -960,10 +974,29 @@ func _populate_tournament_tab(container: VBoxContainer, teams: Array[Dictionary]
 	right_col.add_theme_constant_override("separation", 6)
 	right_panel.add_child(right_col)
 
+	var cup_id: String = str(info.get("cup_id", "continental"))
+	var has_world_cup: bool = bool(info.get("has_world_cup", false))
+	if has_world_cup:
+		var cup_row := HBoxContainer.new()
+		cup_row.add_theme_constant_override("separation", 8)
+		var btn_cont_cup := _make_arcade_button("🏆 CONTINENTAL (6)", cup_id == "continental")
+		btn_cont_cup.custom_minimum_size = Vector2(0, 32)
+		btn_cont_cup.add_theme_font_size_override("font_size", 11)
+		btn_cont_cup.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_cont_cup.pressed.connect(func(): tournament_cup_selected.emit("continental"), CONNECT_DEFERRED)
+		var btn_world_cup := _make_arcade_button("🌍 MUNDIAL (8)", cup_id == "world_cup")
+		btn_world_cup.custom_minimum_size = Vector2(0, 32)
+		btn_world_cup.add_theme_font_size_override("font_size", 11)
+		btn_world_cup.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_world_cup.pressed.connect(func(): tournament_cup_selected.emit("world_cup"), CONNECT_DEFERRED)
+		cup_row.add_child(btn_cont_cup)
+		cup_row.add_child(btn_world_cup)
+		right_col.add_child(cup_row)
+
 	var cup_lbl := Label.new()
 	cup_lbl.text = str(info.get("title", "CAMINO A LA COPA  •  60s O 3 GOLES")).to_upper()
 	cup_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cup_lbl.add_theme_font_size_override("font_size", 13)
+	cup_lbl.add_theme_font_size_override("font_size", 12)
 	cup_lbl.add_theme_color_override("font_color", THEME_RED_PRIMARY)
 	right_col.add_child(cup_lbl)
 
@@ -971,6 +1004,7 @@ func _populate_tournament_tab(container: VBoxContainer, teams: Array[Dictionary]
 	var cur_round: int = int(info.get("saved_round_index", 0))
 	var has_save: bool = bool(info.get("has_save", false))
 	var completed: bool = bool(info.get("completed", false))
+	var compact_rounds: bool = rounds.size() > 6
 
 	for i in range(rounds.size()):
 		var r: Dictionary = rounds[i]
@@ -994,8 +1028,8 @@ func _populate_tournament_tab(container: VBoxContainer, teams: Array[Dictionary]
 		rst.set_corner_radius_all(8)
 		rst.content_margin_left = 10
 		rst.content_margin_right = 10
-		rst.content_margin_top = 4
-		rst.content_margin_bottom = 4
+		rst.content_margin_top = 2 if compact_rounds else 4
+		rst.content_margin_bottom = 2 if compact_rounds else 4
 		row_panel.add_theme_stylebox_override("panel", rst)
 
 		var rl := Label.new()
@@ -1003,7 +1037,7 @@ func _populate_tournament_tab(container: VBoxContainer, teams: Array[Dictionary]
 		var opp_name: String = str(r.get("opponent_label", r.get("opponent_team", "Rival")))
 		rl.text = "%sRonda %d · %s — vs %s" % [badge, i + 1, str(r.get("name", "Fase")), opp_name]
 		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		rl.add_theme_font_size_override("font_size", 12)
+		rl.add_theme_font_size_override("font_size", 11 if compact_rounds else 12)
 		rl.add_theme_color_override("font_color", THEME_WHITE if is_current else (THEME_RED_DARK if is_done else THEME_TEXT_DARK))
 		row_panel.add_child(rl)
 		right_col.add_child(row_panel)
@@ -1412,9 +1446,12 @@ func show_match_result(info: Dictionary) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	result_layer.add_child(dim)
 
+	var stats_dict: Dictionary = info.get("stats", {}) if info.get("stats") is Dictionary else {}
+	var has_stats: bool = not stats_dict.is_empty()
+
 	var panel := PanelContainer.new()
 	panel.name = "ResultPanel"
-	panel.size = Vector2(700, 480)
+	panel.size = Vector2(700, 560 if has_stats else 480)
 	_center_panel_in_viewport(panel, _get_layout_viewport_size())
 	var st := StyleBoxFlat.new()
 	var user_won: bool = bool(info.get("user_won", true))
@@ -1428,13 +1465,13 @@ func show_match_result(info: Dictionary) -> void:
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 36)
 	margin.add_theme_constant_override("margin_right", 36)
-	margin.add_theme_constant_override("margin_top", 28)
-	margin.add_theme_constant_override("margin_bottom", 28)
+	margin.add_theme_constant_override("margin_top", 20 if has_stats else 28)
+	margin.add_theme_constant_override("margin_bottom", 20 if has_stats else 28)
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 10 if has_stats else 14)
 	margin.add_child(vbox)
 
 	var banner_panel := PanelContainer.new()
@@ -1443,15 +1480,15 @@ func show_match_result(info: Dictionary) -> void:
 	bst.border_color = THEME_GOLD_BRIGHT
 	bst.set_border_width_all(2)
 	bst.set_corner_radius_all(12)
-	bst.content_margin_top = 10
-	bst.content_margin_bottom = 10
+	bst.content_margin_top = 8
+	bst.content_margin_bottom = 8
 	banner_panel.add_theme_stylebox_override("panel", bst)
 	vbox.add_child(banner_panel)
 
 	var headline := Label.new()
 	headline.text = str(info.get("headline", "FINAL DEL PARTIDO"))
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	headline.add_theme_font_size_override("font_size", 28)
+	headline.add_theme_font_size_override("font_size", 26 if has_stats else 28)
 	headline.add_theme_color_override("font_color", THEME_WHITE)
 	banner_panel.add_child(headline)
 
@@ -1461,8 +1498,8 @@ func show_match_result(info: Dictionary) -> void:
 	sc_st.border_color = THEME_GOLD
 	sc_st.set_border_width_all(2)
 	sc_st.set_corner_radius_all(10)
-	sc_st.content_margin_top = 10
-	sc_st.content_margin_bottom = 10
+	sc_st.content_margin_top = 8
+	sc_st.content_margin_bottom = 8
 	score_card.add_theme_stylebox_override("panel", sc_st)
 	vbox.add_child(score_card)
 
@@ -1474,15 +1511,66 @@ func show_match_result(info: Dictionary) -> void:
 		str(info.get("away_name", away_team_name))
 	]
 	score_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score_line.add_theme_font_size_override("font_size", 24)
+	score_line.add_theme_font_size_override("font_size", 22 if has_stats else 24)
 	score_line.add_theme_color_override("font_color", THEME_TEXT_DARK)
 	score_card.add_child(score_line)
+
+	if has_stats:
+		var stats_card := PanelContainer.new()
+		stats_card.name = "MatchStatsCard"
+		var stat_st := StyleBoxFlat.new()
+		stat_st.bg_color = THEME_BG_CARD
+		stat_st.border_color = THEME_GOLD
+		stat_st.set_border_width_all(1)
+		stat_st.set_corner_radius_all(10)
+		stat_st.content_margin_left = 20
+		stat_st.content_margin_right = 20
+		stat_st.content_margin_top = 8
+		stat_st.content_margin_bottom = 8
+		stats_card.add_theme_stylebox_override("panel", stat_st)
+		vbox.add_child(stats_card)
+
+		var stats_vb := VBoxContainer.new()
+		stats_vb.add_theme_constant_override("separation", 4)
+		stats_card.add_child(stats_vb)
+
+		var rows := [
+			["TIROS", int(stats_dict.get("shots_home", 0)), int(stats_dict.get("shots_away", 0))],
+			["ATAJADAS", int(stats_dict.get("saves_home", 0)), int(stats_dict.get("saves_away", 0))],
+			["PASES", int(stats_dict.get("passes_home", 0)), int(stats_dict.get("passes_away", 0))],
+			["ROBOS", int(stats_dict.get("steals_home", 0)), int(stats_dict.get("steals_away", 0))],
+			["HISSATSU", int(stats_dict.get("hissatsu_home", 0)), int(stats_dict.get("hissatsu_away", 0))]
+		]
+		for row_def in rows:
+			var r_hb := HBoxContainer.new()
+			var h_val := Label.new()
+			h_val.text = str(row_def[1])
+			h_val.custom_minimum_size = Vector2(60, 0)
+			h_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			h_val.add_theme_font_size_override("font_size", 13)
+			h_val.add_theme_color_override("font_color", THEME_RED_PRIMARY)
+			var mid_lbl := Label.new()
+			mid_lbl.text = str(row_def[0])
+			mid_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mid_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			mid_lbl.add_theme_font_size_override("font_size", 12)
+			mid_lbl.add_theme_color_override("font_color", THEME_TEXT_MUTED)
+			var a_val := Label.new()
+			a_val.text = str(row_def[2])
+			a_val.custom_minimum_size = Vector2(60, 0)
+			a_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			a_val.add_theme_font_size_override("font_size", 13)
+			a_val.add_theme_color_override("font_color", THEME_TEXT_DARK)
+			r_hb.add_child(h_val)
+			r_hb.add_child(mid_lbl)
+			r_hb.add_child(a_val)
+			stats_vb.add_child(r_hb)
 
 	var sub := Label.new()
 	sub.text = str(info.get("subtitle", ""))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub.add_theme_font_size_override("font_size", 14)
+	sub.add_theme_font_size_override("font_size", 13 if has_stats else 14)
 	sub.add_theme_color_override("font_color", THEME_RED_PRIMARY)
 	vbox.add_child(sub)
 
