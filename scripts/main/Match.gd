@@ -50,6 +50,8 @@ var last_quick_home_index: int = 4
 var last_quick_away_index: int = 2
 var resolved_home_color: Color = Color(0.98, 0.80, 0.15)
 var resolved_away_color: Color = Color(0.22, 0.74, 0.98)
+var resolved_away_kit: KitData = null
+var away_kit_swapped: bool = false
 
 var skill_fsm: Node = null
 var vfx_pool: Node = null
@@ -715,8 +717,10 @@ func _build_matchup(home_index: int, away_index: int, is_mirror_elite: bool = fa
 		"opp_ids": away.get("formation", []),
 		"opp_gk": away.get("gk_id", "gk_star"),
 		"opp_color": away.get("alt_color", "#E11D48") if is_mirror_elite else away.get("color", "#EF4444"),
+		"opp_base_color": away.get("color", "#EF4444"),
 		"opp_secondary": away.get("secondary_color", "#FFFFFF"),
-		"opp_alt_color": away.get("alt_color", "#06B6D4")
+		"opp_alt_color": away.get("alt_color", "#06B6D4"),
+		"is_mirror": is_mirror_elite
 	}
 
 func _set_match_process_enabled(enabled: bool) -> void:
@@ -876,8 +880,10 @@ func _arbitrate_team_colors(m: Dictionary) -> void:
 	var h_prim := Color.from_string(str(m.get("user_color", "#FACC15")), Color(0.98, 0.80, 0.15))
 	var h_sec := Color.from_string(str(m.get("user_secondary", "#16A34A")), Color(0.10, 0.60, 0.25))
 	var a_prim := Color.from_string(str(m.get("opp_color", "#EF4444")), Color(0.94, 0.27, 0.27))
+	var a_base_prim := Color.from_string(str(m.get("opp_base_color", m.get("opp_color", "#EF4444"))), a_prim)
 	var a_sec := Color.from_string(str(m.get("opp_secondary", "#FFFFFF")), Color.WHITE)
 	var a_alt := Color.from_string(str(m.get("opp_alt_color", "#06B6D4")), Color(0.02, 0.71, 0.83))
+	var is_mirror: bool = bool(m.get("is_mirror", false))
 
 	var home_kit := KitData.new()
 	home_kit.team_name = str(m.get("user_team_name", "LOCAL"))
@@ -898,6 +904,7 @@ func _arbitrate_team_colors(m: Dictionary) -> void:
 	var arb: Dictionary = ColorClashDetectorScript.arbitrate_kits(home_kit, away_kit, away_alt_kit)
 	var chosen_away: KitData = arb.get("away_kit", away_kit)
 	var final_away_col: Color = chosen_away.primary_color
+	var swapped: bool = is_mirror or bool(arb.get("swapped", false))
 
 	# Guaranteed contrast safety fallback if primary + alt still clash
 	if ColorClashDetectorScript.calculate_color_distance(h_prim, final_away_col) < ColorClashDetectorScript.CLASH_THRESHOLD:
@@ -906,9 +913,21 @@ func _arbitrate_team_colors(m: Dictionary) -> void:
 		var d_crim: float = ColorClashDetectorScript.calculate_color_distance(h_prim, cand_crimson)
 		var d_cyan: float = ColorClashDetectorScript.calculate_color_distance(h_prim, cand_cyan)
 		final_away_col = cand_crimson if d_crim >= d_cyan else cand_cyan
+		swapped = true
 
 	resolved_home_color = h_prim
 	resolved_away_color = final_away_col
+	away_kit_swapped = swapped
+
+	var effective_away := KitData.new()
+	effective_away.team_name = str(m.get("opp_team_name", "RIVAL"))
+	effective_away.is_away = swapped
+	effective_away.base_primary_key = a_base_prim
+	effective_away.base_secondary_key = a_sec
+	effective_away.primary_color = final_away_col
+	effective_away.secondary_color = Color.WHITE if swapped else a_sec
+	effective_away.indicator_color = final_away_col
+	resolved_away_kit = effective_away
 
 func _apply_matchup(idx: int) -> void:
 	if matchups.is_empty() or players_container == null:
@@ -939,7 +958,8 @@ func _apply_matchup(idx: int) -> void:
 			up.target_goal_x = 1800.0
 			up.load_player(user_ids[i])
 			up.role = roles[i]
-			up.set_user_controlled(i == 1)
+			up.set_user_controlled(i == 3)
+			up.clear_kit_override()
 			if is_instance_valid(up.base_indicator):
 				up.base_indicator.set_team_color(resolved_home_color)
 
@@ -952,8 +972,12 @@ func _apply_matchup(idx: int) -> void:
 			rp.load_player(opp_ids[i])
 			rp.role = roles[i]
 			rp.set_user_controlled(false)
-			if is_instance_valid(rp.base_indicator):
-				rp.base_indicator.set_team_color(resolved_away_color)
+			if away_kit_swapped and resolved_away_kit != null:
+				rp.apply_kit(resolved_away_kit)
+			else:
+				rp.clear_kit_override()
+				if is_instance_valid(rp.base_indicator):
+					rp.base_indicator.set_team_color(resolved_away_color)
 
 	var gk_l = players_container.get_node_or_null("GoalkeeperLeft")
 	if gk_l:
@@ -1015,6 +1039,12 @@ func _reset_formation() -> void:
 	if up4:
 		up4.set_home_position(Vector2(500, 100))
 		up4.global_position = Vector2(-150, 70)
+
+	# Kickoff starts on the striker closest to the center spot
+	if up1: up1.set_user_controlled(false)
+	if up2: up2.set_user_controlled(false)
+	if up3: up3.set_user_controlled(false)
+	if up4: up4.set_user_controlled(true)
 
 	var rp1 = players_container.get_node_or_null("RivalPlayer1") as Player
 	var rp2 = players_container.get_node_or_null("RivalPlayer2") as Player
@@ -1287,10 +1317,14 @@ func _on_player_ability_activated(p: Player, ab_name: String, ab_type: String) -
 	_spawn_vfx_burst(p.global_position, _color_for_ability_type(ab_type), 0.90, 0.28)
 	if skill_fsm != null and int(skill_fsm.get("current_state")) == 0:
 		if skill_fsm.has_method("execute"):
-			skill_fsm.call("execute", ab_name, true)
+			skill_fsm.call("execute", ab_name, false)
 	trigger_hissatsu_banner(p.player_name.to_upper(), ab_name.to_upper(), elem, p.portrait_path)
 
 func _on_player_ability_impact(p: Player, _ab_name: String, ab_type: String, hit_connected: bool) -> void:
+	if skill_fsm != null:
+		var st := int(skill_fsm.get("current_state"))
+		if st == 1 or st == 2: # STARTUP or ACTIVE
+			skill_fsm.set("hit_connected", hit_connected)
 	if audio_manager != null:
 		audio_manager.call("play_sfx", "hissatsu_hit" if hit_connected else "shot")
 	var vfx_pos: Vector2 = p.global_position

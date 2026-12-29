@@ -264,6 +264,16 @@ func _process_guard(delta: float) -> void:
 			var wants_hissatsu: bool = ability_cooldown <= 0.0 and (ball.is_super_shot or ball.velocity.length() >= 960.0)
 			_perform_dive(wants_hissatsu)
 
+func predict_intercept_y() -> float:
+	if not is_instance_valid(ball):
+		return global_position.y
+	var intercept_y: float = ball.global_position.y
+	if absf(ball.velocity.x) > 40.0:
+		var time_to_line: float = (patrol_x - ball.global_position.x) / ball.velocity.x
+		if time_to_line > 0.0 and time_to_line < 1.25:
+			intercept_y = ball.global_position.y + ball.velocity.y * time_to_line
+	return clampf(intercept_y, -goal_half_height, goal_half_height)
+
 func _perform_dive(use_hissatsu: bool = false) -> void:
 	current_state = GKState.DIVING
 	dive_timer = 0.48 if use_hissatsu else 0.45
@@ -276,7 +286,9 @@ func _perform_dive(use_hissatsu: bool = false) -> void:
 		queue_redraw()
 
 	var is_right_side = (patrol_x > 0)
-	var dive_up = ball.global_position.y < global_position.y
+	var target_y := predict_intercept_y()
+	var y_delta := target_y - global_position.y
+	var dive_up := y_delta < 0.0
 	var angle = deg_to_rad(-38.0 if dive_up else 38.0)
 	if not is_right_side:
 		angle = -angle
@@ -286,8 +298,9 @@ func _perform_dive(use_hissatsu: bool = false) -> void:
 		anim_sprite.scale = Vector2(BASE_SPRITE_SCALE.x * 1.25, BASE_SPRITE_SCALE.y * 0.78)
 
 	var dir_x = -0.25 if is_right_side else 0.25
-	var dive_dir = Vector2(dir_x, -1.0 if dive_up else 1.0).normalized()
-	var dive_speed: float = 365.0 if use_hissatsu else 310.0
+	var dir_y := 0.0 if absf(y_delta) < 14.0 else (-1.0 if dive_up else 1.0)
+	var dive_dir = Vector2(dir_x, dir_y).normalized()
+	var dive_speed: float = (365.0 if use_hissatsu else 310.0) * (0.45 if dir_y == 0.0 else 1.0)
 	velocity = dive_dir * dive_speed
 	_try_resolve_dive_save()
 

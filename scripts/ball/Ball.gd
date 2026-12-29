@@ -291,7 +291,18 @@ func pass_to(target: CharacterBody2D, power: float, kicker: CharacterBody2D) -> 
 		carrier.on_ball_lost(self)
 	carrier = null
 
-	var dir_to_target = (target.global_position - global_position).normalized()
+	var target_pos: Vector2 = target.global_position
+	if target is CharacterBody2D:
+		var recv_vel: Vector2 = (target as CharacterBody2D).velocity
+		if recv_vel.length_squared() > 25.0:
+			var dist := global_position.distance_to(target_pos)
+			var lead_time := clampf(dist / maxf(power, 1.0), 0.0, 0.35) * 0.45
+			var lead_pos := target_pos + recv_vel * lead_time
+			target_pos = Vector2(
+				clampf(lead_pos.x, -field_half_width + 40.0, field_half_width - 40.0),
+				clampf(lead_pos.y, -field_half_height + 40.0, field_half_height - 40.0)
+			)
+	var dir_to_target = (target_pos - global_position).normalized()
 	velocity = dir_to_target * power
 	current_state = State.EN_VUELO
 	emit_signal("possession_changed", null)

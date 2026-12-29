@@ -286,6 +286,12 @@ func apply_kit(kit: KitData) -> void:
 func set_kit_data(kit: KitData) -> void:
 	apply_kit(kit)
 
+func clear_kit_override() -> void:
+	if not is_instance_valid(anim_sprite):
+		anim_sprite = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
+	if is_instance_valid(anim_sprite) and anim_sprite.material is ShaderMaterial:
+		anim_sprite.material = null
+
 func reduce_ability_cooldown(amount: float) -> void:
 	if ability_cooldown > 0.0:
 		ability_cooldown = maxf(0.0, ability_cooldown - amount)
