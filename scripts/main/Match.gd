@@ -43,6 +43,8 @@ var tournament_round_index: int = 0
 var tournament_completed: bool = false
 var tournament_has_save: bool = false
 var tournament_save_path: String = "user://tournament_save.json"
+var settings_save_path: String = "user://settings.cfg"
+var tap_field_actions_enabled: bool = false
 
 var last_quick_home_index: int = 4
 var last_quick_away_index: int = 2
@@ -159,6 +161,7 @@ func _ready() -> void:
 	# in headless mode, stay active immediately so automated physics & integration suites step cleanly.
 	var is_headless: bool = (DisplayServer.get_name() == "headless")
 	if not is_headless:
+		load_user_settings()
 		open_main_menu()
 	else:
 		is_in_menu = false
@@ -211,8 +214,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if audio_manager != null and audio_manager.has_method("suspend_audio"):
+				audio_manager.call("suspend_audio")
 			if is_match_active and not is_paused and not is_in_menu:
 				set_paused_state(true)
+		NOTIFICATION_APPLICATION_RESUMED:
+			if audio_manager != null and audio_manager.has_method("resume_audio"):
+				audio_manager.call("resume_audio")
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if is_in_menu:
 				pass
@@ -296,12 +304,14 @@ func _on_pause_action_requested(action: String) -> void:
 				var next_touch: bool = not bool(hud.call("is_touch_controls_enabled"))
 				hud.call("set_touch_controls_enabled", next_touch)
 				hud.call("set_pause_menu_visible", true, _get_pause_ui_state())
+				save_user_settings(true)
 			if audio_manager != null:
 				audio_manager.call("play_sfx", "ui_click")
 		"toggle_sfx":
 			if audio_manager != null:
 				var next_sfx: bool = not bool(audio_manager.get("sfx_enabled"))
 				audio_manager.call("set_sfx_enabled", next_sfx)
+				save_user_settings()
 				if next_sfx:
 					audio_manager.call("play_sfx", "ui_click")
 			if hud != null and hud.has_method("set_pause_menu_visible"):
@@ -310,6 +320,7 @@ func _on_pause_action_requested(action: String) -> void:
 			if audio_manager != null:
 				var next_mus: bool = not bool(audio_manager.get("music_enabled"))
 				audio_manager.call("set_music_enabled", next_mus)
+				save_user_settings()
 				audio_manager.call("play_sfx", "ui_click")
 			if hud != null and hud.has_method("set_pause_menu_visible"):
 				hud.call("set_pause_menu_visible", true, _get_pause_ui_state())
@@ -573,11 +584,46 @@ func _find_player_at_world(world_position: Vector2) -> Player:
 				nearest_dist_sq = d_sq
 	return nearest
 
+func save_user_settings(include_touch_override: bool = false) -> void:
+	var cfg := ConfigFile.new()
+	if FileAccess.file_exists(settings_save_path):
+		cfg.load(settings_save_path)
+	if audio_manager != null:
+		cfg.set_value("audio", "sfx_enabled", bool(audio_manager.get("sfx_enabled")))
+		cfg.set_value("audio", "music_enabled", bool(audio_manager.get("music_enabled")))
+		cfg.set_value("audio", "sfx_volume", float(audio_manager.get("sfx_volume")))
+		cfg.set_value("audio", "music_volume", float(audio_manager.get("music_volume")))
+	cfg.set_value("controls", "tap_field_actions_enabled", tap_field_actions_enabled)
+	if include_touch_override and hud != null and hud.has_method("is_touch_controls_enabled"):
+		cfg.set_value("controls", "touch_enabled_override", bool(hud.call("is_touch_controls_enabled")))
+	cfg.save(settings_save_path)
+
+func load_user_settings() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_save_path) != OK:
+		return false
+	if audio_manager != null:
+		if cfg.has_section_key("audio", "sfx_enabled"):
+			audio_manager.call("set_sfx_enabled", bool(cfg.get_value("audio", "sfx_enabled", true)))
+		if cfg.has_section_key("audio", "music_enabled"):
+			audio_manager.call("set_music_enabled", bool(cfg.get_value("audio", "music_enabled", true)))
+		if cfg.has_section_key("audio", "sfx_volume"):
+			audio_manager.call("set_sfx_volume", float(cfg.get_value("audio", "sfx_volume", 0.80)))
+		if cfg.has_section_key("audio", "music_volume"):
+			audio_manager.call("set_music_volume", float(cfg.get_value("audio", "music_volume", 0.35)))
+	if cfg.has_section_key("controls", "tap_field_actions_enabled"):
+		tap_field_actions_enabled = bool(cfg.get_value("controls", "tap_field_actions_enabled", false))
+	if cfg.has_section_key("controls", "touch_enabled_override") and hud != null and hud.has_method("set_touch_controls_enabled"):
+		hud.call("set_touch_controls_enabled", bool(cfg.get_value("controls", "touch_enabled_override", false)))
+	return true
+
 func _on_field_drag_started(_screen_position: Vector2) -> void:
 	return
 
 func _on_field_clicked(button: int, screen_position: Vector2) -> void:
 	if not is_match_active or players_container == null:
+		return
+	if hud != null and hud.has_method("is_touch_controls_enabled") and bool(hud.call("is_touch_controls_enabled")) and not tap_field_actions_enabled:
 		return
 	var world_position := _screen_to_world(screen_position)
 	var active_player := _get_active_player()

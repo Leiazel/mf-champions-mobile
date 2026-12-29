@@ -60,6 +60,14 @@ var _field_pointer_id: int = -1
 var _pause_style_idle: StyleBoxFlat = null
 var _pause_style_down: StyleBoxFlat = null
 
+# Contextual active-player HUD state (updated via HUD.update_bottom_hud)
+var _active_has_ball: bool = false
+var _ability_ready: bool = true
+var _ability_cooldown_ratio: float = 0.0
+var _ability_type: String = "dribble"
+var _slide_cooldown_ratio: float = 0.0
+var _last_player_state_hash: int = -1
+
 func _ensure_styles() -> void:
 	if _pause_style_idle == null:
 		_pause_style_idle = StyleBoxFlat.new()
@@ -356,19 +364,70 @@ func _action_from_vector(vector: Vector2) -> String:
 		return "pass"
 	return "shot"
 
+func _get_viewport_scale_x() -> float:
+	var win_w := float(DisplayServer.window_get_size().x)
+	var vp_w := size.x if size.x > 0.0 else 1280.0
+	if win_w <= 0.0:
+		return 1.0
+	return vp_w / win_w
+
 func _get_safe_margin_left() -> float:
 	var safe := DisplayServer.get_display_safe_area()
 	if safe.size.x > 0 and safe.position.x > 0:
-		return minf(64.0, float(safe.position.x))
+		var logical_left := float(safe.position.x) * _get_viewport_scale_x()
+		return clampf(logical_left, 0.0, 64.0)
 	return 0.0
 
 func _get_safe_margin_right() -> float:
 	var safe := DisplayServer.get_display_safe_area()
 	var screen_w := float(DisplayServer.window_get_size().x)
 	if safe.size.x > 0 and screen_w > 0:
-		var r_offset := screen_w - float(safe.position.x + safe.size.x)
+		var r_offset := (screen_w - float(safe.position.x + safe.size.x)) * _get_viewport_scale_x()
 		return clampf(r_offset, 0.0, 64.0)
 	return 0.0
+
+func update_active_player_state(player: Node) -> void:
+	if not is_instance_valid(player):
+		return
+	var has_b: bool = bool(player.get("has_ball")) if player.get("has_ball") != null else false
+	var ab_cd: float = float(player.get("ability_cooldown")) if player.get("ability_cooldown") != null else 0.0
+	var ab_max: float = maxf(0.1, float(player.get("ability_max_cooldown")) if player.get("ability_max_cooldown") != null else 8.0)
+	var ab_ratio: float = clampf(ab_cd / ab_max, 0.0, 1.0)
+	var ab_type: String = str(player.get("ability_type")) if player.get("ability_type") != null else "dribble"
+	var ab_ready: bool = ab_cd <= 0.01
+	if player.has_method("can_use_ability"):
+		ab_ready = bool(player.call("can_use_ability"))
+	var sl_cd: float = float(player.get("slide_cooldown")) if player.get("slide_cooldown") != null else 0.0
+	var sl_max: float = maxf(0.1, float(player.get("slide_max_cooldown")) if player.get("slide_max_cooldown") != null else 3.5)
+	var sl_ratio: float = clampf(sl_cd / sl_max, 0.0, 1.0)
+
+	var state_hash: int = (1 if has_b else 0) | ((1 if ab_ready else 0) << 1) | (int(round(ab_ratio * 24.0)) << 2) | (int(round(sl_ratio * 20.0)) << 8) ^ ab_type.hash()
+	if state_hash == _last_player_state_hash:
+		return
+	_last_player_state_hash = state_hash
+	_active_has_ball = has_b
+	_ability_ready = ab_ready
+	_ability_cooldown_ratio = ab_ratio
+	_ability_type = ab_type
+	_slide_cooldown_ratio = sl_ratio
+	if touch_enabled and not blocked_by_menu:
+		queue_redraw()
+
+func _ability_subtitle() -> String:
+	match _ability_type:
+		"shot": return "★ TIRO"
+		"dribble": return "★ REGATE"
+		"pass": return "★ PASE"
+		"defense": return "★ DEFENSA"
+	return "★ TÉCNICA"
+
+func _is_ability_contextual_now() -> bool:
+	match _ability_type:
+		"shot", "pass":
+			return _active_has_ball
+		"defense":
+			return not _active_has_ball
+	return true
 
 # ==============================================================================
 # ERGONOMIC ARC / DIAMOND GEOMETRY (CLEAR OF BOTTOM-CENTER HUD DOCK)
@@ -434,10 +493,10 @@ func _draw() -> void:
 	_draw_joystick(_get_joystick_center())
 	_draw_arc_Guide()
 	_draw_action_pad(_get_action_center())
-	_draw_circle_button(_get_pass_center(), ARC_BTN_RADIUS, "PASE", "TOCAR", pass_button_down, false)
-	_draw_circle_button(_get_slide_center(), ARC_BTN_RADIUS, "BARRIDA", "ROBAR", slide_button_down, false)
-	_draw_circle_button(_get_switch_center(), ARC_BTN_RADIUS - 2.0, "CAMBIAR", "DEFENSA", switch_button_down, false)
-	_draw_circle_button(_get_ability_center(), ABILITY_BTN_RADIUS, "HISSATSU", "★ TÉCNICA", ability_button_down, true)
+	_draw_circle_button(_get_pass_center(), ARC_BTN_RADIUS, "PASE", "TOCAR", pass_button_down, false, _active_has_ball, 0.0)
+	_draw_circle_button(_get_slide_center(), ARC_BTN_RADIUS, "BARRIDA", "ROBAR", slide_button_down, false, (not _active_has_ball) and _slide_cooldown_ratio <= 0.01, _slide_cooldown_ratio)
+	_draw_circle_button(_get_switch_center(), ARC_BTN_RADIUS - 2.0, "CAMBIAR", "DEFENSA", switch_button_down, false, not _active_has_ball, 0.0)
+	_draw_circle_button(_get_ability_center(), ABILITY_BTN_RADIUS, "HISSATSU", _ability_subtitle(), ability_button_down, true, _ability_ready and _is_ability_contextual_now(), _ability_cooldown_ratio)
 	_draw_pause_button(_get_pause_rect(), pause_button_down)
 
 func _draw_arc_Guide() -> void:
@@ -468,41 +527,55 @@ func _draw_joystick(center: Vector2) -> void:
 
 func _draw_action_pad(center: Vector2) -> void:
 	var r := ACTION_PAD_RADIUS * (0.94 if action_dragging else 1.0)
+	var alpha_mult := 1.0 if (_active_has_ball or action_dragging) else 0.50
 	# Outer shadow & Gold halo
-	draw_circle(center + Vector2(0, 3), r + 2.0, Color(0.12, 0.04, 0.04, 0.45))
-	draw_circle(center, r, COL_RED_ACTIVE if action_dragging else COL_RED_PRIMARY)
-	draw_arc(center, r, 0.0, TAU, 40, COL_GOLD_BRIGHT, 3.5)
-	draw_arc(center, r - 5.0, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.35), 1.5)
+	draw_circle(center + Vector2(0, 3), r + 2.0, Color(0.12, 0.04, 0.04, 0.45 * alpha_mult))
+	var base_fill := COL_RED_ACTIVE if action_dragging else COL_RED_PRIMARY
+	draw_circle(center, r, Color(base_fill.r, base_fill.g, base_fill.b, base_fill.a * alpha_mult))
+	draw_arc(center, r, 0.0, TAU, 40, Color(COL_GOLD_BRIGHT.r, COL_GOLD_BRIGHT.g, COL_GOLD_BRIGHT.b, COL_GOLD_BRIGHT.a * alpha_mult), 3.5)
+	draw_arc(center, r - 5.0, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.35 * alpha_mult), 1.5)
 
 	# Charge progress arc when holding TIRO
 	if action_dragging and _shot_hold_time > 0.02:
 		var pct := clampf(_shot_hold_time / 0.60, 0.0, 1.0)
 		draw_arc(center, r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * pct, 36, COL_GOLD_BRIGHT, 4.5)
 
-	draw_string(ThemeDB.fallback_font, center + Vector2(-48.0, -2.0), "TIRO", HORIZONTAL_ALIGNMENT_CENTER, 96.0, 16, COL_WHITE)
-	draw_string(ThemeDB.fallback_font, center + Vector2(-48.0, 15.0), "CARGAR", HORIZONTAL_ALIGNMENT_CENTER, 96.0, 10, COL_BEIGE_LIGHT)
+	var sub_label := "CARGAR" if _active_has_ball else "SIN BALÓN"
+	draw_string(ThemeDB.fallback_font, center + Vector2(-48.0, -2.0), "TIRO", HORIZONTAL_ALIGNMENT_CENTER, 96.0, 16, Color(COL_WHITE.r, COL_WHITE.g, COL_WHITE.b, alpha_mult))
+	draw_string(ThemeDB.fallback_font, center + Vector2(-48.0, 15.0), sub_label, HORIZONTAL_ALIGNMENT_CENTER, 96.0, 10, Color(COL_BEIGE_LIGHT.r, COL_BEIGE_LIGHT.g, COL_BEIGE_LIGHT.b, alpha_mult))
 
-func _draw_circle_button(center: Vector2, radius: float, title_txt: String, sub_txt: String, is_down: bool, is_gold_special: bool) -> void:
+func _draw_circle_button(center: Vector2, radius: float, title_txt: String, sub_txt: String, is_down: bool, is_gold_special: bool, is_context_active: bool = true, cooldown_ratio: float = 0.0) -> void:
 	var r := radius * (0.93 if is_down else 1.0)
-	draw_circle(center + Vector2(0, 2), r + 1.5, Color(0.12, 0.04, 0.04, 0.40))
+	var cooling := cooldown_ratio > 0.01
+	var alpha_mult := 1.0 if (is_down or (is_context_active and not cooling)) else (0.62 if cooling else 0.54)
+	draw_circle(center + Vector2(0, 2), r + 1.5, Color(0.12, 0.04, 0.04, 0.40 * alpha_mult))
 
 	if is_gold_special:
-		var fill := COL_RED_ACTIVE if is_down else COL_GOLD
-		draw_circle(center, r, fill)
-		draw_arc(center, r, 0.0, TAU, 36, COL_WHITE if is_down else COL_RED_PRIMARY, 3.0)
-		draw_arc(center, r - 4.0, 0.0, TAU, 32, COL_GOLD_BRIGHT, 1.5)
-		var txt_col := COL_WHITE if is_down else COL_TEXT_DARK
-		draw_string(ThemeDB.fallback_font, center + Vector2(-r, -1.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 12, txt_col)
-		draw_string(ThemeDB.fallback_font, center + Vector2(-r, 13.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 9, COL_WHITE if is_down else COL_RED_DARK)
+		var fill := COL_RED_ACTIVE if is_down else (Color(0.56, 0.44, 0.16, 0.85) if cooling else COL_GOLD)
+		if is_context_active and not cooling and not is_down:
+			draw_arc(center, r + 4.5, 0.0, TAU, 36, Color(1.0, 0.88, 0.30, 0.72), 2.8)
+		draw_circle(center, r, Color(fill.r, fill.g, fill.b, fill.a * alpha_mult))
+		draw_arc(center, r, 0.0, TAU, 36, Color(COL_WHITE.r if is_down else COL_RED_PRIMARY.r, COL_WHITE.g if is_down else COL_RED_PRIMARY.g, COL_WHITE.b if is_down else COL_RED_PRIMARY.b, alpha_mult), 3.0)
+		draw_arc(center, r - 4.0, 0.0, TAU, 32, Color(COL_GOLD_BRIGHT.r, COL_GOLD_BRIGHT.g, COL_GOLD_BRIGHT.b, alpha_mult), 1.5)
+		var txt_col := COL_WHITE if (is_down or cooling) else COL_TEXT_DARK
+		var sub_col := COL_WHITE if (is_down or cooling) else COL_RED_DARK
+		draw_string(ThemeDB.fallback_font, center + Vector2(-r, -1.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 12, Color(txt_col.r, txt_col.g, txt_col.b, alpha_mult))
+		draw_string(ThemeDB.fallback_font, center + Vector2(-r, 13.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 9, Color(sub_col.r, sub_col.g, sub_col.b, alpha_mult))
 	else:
 		var fill := COL_RED_PRIMARY if is_down else COL_BEIGE_LIGHT
-		draw_circle(center, r, fill)
-		draw_arc(center, r, 0.0, TAU, 32, COL_GOLD_BRIGHT if is_down else COL_GOLD, 2.5)
-		draw_arc(center, r - 3.5, 0.0, TAU, 28, COL_RED_PRIMARY, 1.2)
+		draw_circle(center, r, Color(fill.r, fill.g, fill.b, fill.a * alpha_mult))
+		var rim := COL_GOLD_BRIGHT if (is_down or is_context_active) else COL_GOLD
+		draw_arc(center, r, 0.0, TAU, 32, Color(rim.r, rim.g, rim.b, rim.a * alpha_mult), 2.8 if is_context_active else 2.2)
+		draw_arc(center, r - 3.5, 0.0, TAU, 28, Color(COL_RED_PRIMARY.r, COL_RED_PRIMARY.g, COL_RED_PRIMARY.b, alpha_mult), 1.2)
 		var main_col := COL_WHITE if is_down else COL_RED_PRIMARY
 		var sub_col := COL_BEIGE_LIGHT if is_down else COL_TEXT_DARK
-		draw_string(ThemeDB.fallback_font, center + Vector2(-r, -1.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 12, main_col)
-		draw_string(ThemeDB.fallback_font, center + Vector2(-r, 12.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 9, sub_col)
+		draw_string(ThemeDB.fallback_font, center + Vector2(-r, -1.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 12, Color(main_col.r, main_col.g, main_col.b, alpha_mult))
+		draw_string(ThemeDB.fallback_font, center + Vector2(-r, 12.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 9, Color(sub_col.r, sub_col.g, sub_col.b, alpha_mult))
+
+	# Radial ready-progress arc when on cooldown (HISSATSU or BARRIDA)
+	if cooling:
+		var ready_pct := clampf(1.0 - cooldown_ratio, 0.0, 1.0)
+		draw_arc(center, r + 3.0, -PI * 0.5, -PI * 0.5 + TAU * ready_pct, 32, COL_GOLD_BRIGHT, 3.2)
 
 func _draw_pause_button(rect: Rect2, is_down: bool) -> void:
 	_ensure_styles()
