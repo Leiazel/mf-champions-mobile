@@ -6,6 +6,9 @@ on:
       - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -67,6 +70,11 @@ jobs:
         run: |
           chmod +x export_apk.sh
           ./export_apk.sh
+          APK_SIZE=$(du -h build/android/InazumaArcadeMobile.apk | cut -f1)
+          echo "### 📦 APK Compilado" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Archivo:** \`InazumaArcadeMobile.apk\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Tamaño:** **${APK_SIZE}**" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Evento:** \`${{ github.event_name }}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 📤 Subir APK como artefacto de Actions
         uses: actions/upload-artifact@v4
@@ -74,9 +82,10 @@ jobs:
           name: InazumaArcadeMobile-APK
           path: build/android/InazumaArcadeMobile.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
 
       - name: 🚀 Publicar / Actualizar Release en GitHub
+        if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
